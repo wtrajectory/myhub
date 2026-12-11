@@ -193,6 +193,7 @@
     -webkit-backdrop-filter: blur(14px) saturate(150%);
     border-bottom: 1px solid var(--border-soft);
     border-radius: 0 0 14px 14px;
+    box-shadow: 0 8px 18px color-mix(in srgb, var(--bg) 42%, transparent);
   }
   .view-tab {
     flex: none;
@@ -222,6 +223,7 @@
     border-color: rgba(15, 118, 92, .42);
     background: rgba(15, 140, 114, .10);
   }
+  .view-tab .tab-emoji { font-size: 15px; line-height: 1; flex: none; }
   .view-tab .tab-ico { width: 18px; height: 18px; border-radius: 4px; object-fit: contain; flex: none; }
   .view-tab .tab-ico + .tab-ico { margin-left: -4px; }
   /* 牌照場所的兩枚標誌（旅遊局 MGTO、市政署 IAM）一律以原圖顏色顯示，不隨主題反相 */
@@ -565,17 +567,18 @@
 </header>
 
 <nav class="shell view-tabs" aria-label="資訊分類">
-  <button class="view-tab is-active" type="button" data-view="weather" aria-pressed="true" aria-controls="view-weather">天氣預報</button>
-  <button class="view-tab" type="button" data-view="bus" aria-pressed="false" aria-controls="view-bus">巴士站</button>
+  <button class="view-tab is-active" type="button" data-view="news" aria-pressed="true" aria-controls="view-news"><span class="tab-emoji">📰</span>政府新聞</button>
+  <button class="view-tab" type="button" data-view="weather" aria-pressed="false" aria-controls="view-weather"><span class="tab-emoji">🌤️</span>天氣預報</button>
+  <button class="view-tab" type="button" data-view="bus" aria-pressed="false" aria-controls="view-bus"><span class="tab-emoji">🚌</span>巴士站</button>
   <button class="view-tab" type="button" data-view="registry" aria-pressed="false" aria-controls="view-registry"><img class="tab-ico" src="https://www.macaotourism.gov.mo/static/logo/mgto.svg" alt=""><img class="tab-ico" src="https://www.gov.mo/zh-hant/wp-content/uploads/sites/4/2021/01/IAM-logo_2019-_C03-300x300.png" alt="">牌照場所</button>
-  <button class="view-tab" type="button" data-view="tour" aria-pressed="false" aria-controls="view-tour">旅遊快訊</button>
-  <button class="view-tab" type="button" data-view="flights" aria-pressed="false" aria-controls="view-flights">飛機起降</button>
-  <button class="view-tab" type="button" data-view="street" aria-pressed="false" aria-controls="view-street">街道歷史</button>
+  <button class="view-tab" type="button" data-view="tour" aria-pressed="false" aria-controls="view-tour"><span class="tab-emoji">🎡</span>旅遊快訊</button>
+  <button class="view-tab" type="button" data-view="flights" aria-pressed="false" aria-controls="view-flights"><span class="tab-emoji">✈️</span>飛機起降</button>
+  <button class="view-tab" type="button" data-view="street" aria-pressed="false" aria-controls="view-street"><span class="tab-emoji">🏛️</span>街道歷史</button>
 </nav>
 
 <main id="main" class="shell">
 
-  <div class="top-row view-panel" id="view-weather" data-view-panel="weather">
+  <div class="top-row view-panel" id="view-weather" data-view-panel="weather" hidden>
     <macau-weather-widget refresh="300" theme="light" station="黑沙環"></macau-weather-widget>
     <macau-warnings-widget refresh="300" theme="light"></macau-warnings-widget>
   </div>
@@ -670,6 +673,10 @@
   <div class="registry-panel view-panel" id="view-registry" data-view-panel="registry" hidden>
     <macau-registry-widget refresh="300" theme="light" no-auto></macau-registry-widget>
   </div>
+  <div class="news-panel view-panel" id="view-news" data-view-panel="news">
+    <macau-gov-news limit="24" theme="light"></macau-gov-news>
+  </div>
+
 
 
 </main>
@@ -679,6 +686,541 @@
     <p>© Cleanhands HUB</p>
     <p class="footer-tag"><span class="dot" aria-hidden="true"></span>資料來源：政府開放數據</p>
   </div>
+<script>
+(function () {
+  'use strict';
+  if (window.customElements && window.customElements.get('macau-gov-news')) return;
+
+  var API = 'https://www.gov.mo/zh-hant/wp-json/wp/v2/news_post';
+  var FIELDS = 'id,date,link,title,source';
+  var TZ = 'Asia/Macau';
+  var PAGE_SIZE = 24;
+  var WINDOW_DAYS = 30;   // 類別瀏覽：只顯示過去 30 天
+
+  var ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', hellip: '…', middot: '·', mdash: '—', ndash: '–', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”' };
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ENT[{ '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot', "'": 'apos' }[c]] || c; });
+  }
+  function plain(html, max) {
+    if (!html) return '';
+    var d = document.createElement('div');
+    d.innerHTML = String(html);
+    var t = (d.textContent || '').replace(/\s+/g, ' ').trim();
+    return max > 0 ? t.slice(0, max) : t;
+  }
+  function hhmm(d) { return String(d || '').slice(11, 16); }
+  function md(d) { return String(d || '').slice(5, 10).replace('-', '/'); }
+  function macauToday() {
+    try {
+      return new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    } catch (e) {
+      return new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+    }
+  }
+  function nowHM() {
+    try {
+      return new Intl.DateTimeFormat('zh-Hant', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+    } catch (e) { return '--:--'; }
+  }
+  function sinceStamp() {
+    var target = new Date(Date.now() - WINDOW_DAYS * 86400 * 1000);
+    try {
+      var f = new Intl.DateTimeFormat('en-CA', {
+        timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+      });
+      var o = {};
+      f.formatToParts(target).forEach(function (p) { if (p.type !== 'literal') o[p.type] = p.value; });
+      return o.year + '-' + o.month + '-' + o.day + 'T' + o.hour + ':' + o.minute + ':' + o.second;
+    } catch (e) {
+      return target.toISOString().slice(0, 19);
+    }
+  }
+  function toItem(x) {
+    return {
+      id: String(x.id),
+      date: x.date || '',
+      link: x.link || '',
+      title: plain(x.title && x.title.rendered, 0) || '（無標題）',
+      source: (x.source || '').trim()
+    };
+  }
+
+  var CSS = `
+    :host {
+      --c-ink: #16202e; --c-ink2: #47566b; --c-mu: #6b7a90; --c-line: #e2e8f1;
+      --c-card: #fff; --c-soft: #f5f8fc; --c-accent: #0b6b5f; --c-accent-soft: #e6f4f1;
+      display: block; font-family: inherit; color: var(--c-ink);
+    }
+    :host([theme="dark"]) {
+      --c-ink: #e8eef6; --c-ink2: #b8c6d8; --c-mu: #8b9bb0; --c-line: #26303d;
+      --c-card: #161d26; --c-soft: #1c2530; --c-accent: #4fd1bd; --c-accent-soft: #14312d;
+    }
+    .card {
+      background: var(--c-card); border: 1px solid var(--c-line); border-radius: 16px;
+      padding: 18px 18px 14px; box-shadow: 0 1px 2px rgba(16, 32, 56, .04);
+    }
+    .hd { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+    .hd-main { min-width: 220px; flex: 1 1 260px; }
+    .hd h2 { margin: 0; font-size: 17px; display: flex; align-items: center; gap: 8px; letter-spacing: .01em; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c-accent); flex: none; }
+    .title-link { color: inherit; text-decoration: none; cursor: pointer; }
+    .title-link:hover { color: var(--c-accent); }
+    .title-link:hover span { text-decoration: underline; text-underline-offset: 3px; }
+    .hd p { margin: 6px 0 0; font-size: 12.5px; color: var(--c-mu); line-height: 1.6; }
+    .hd-side { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .stamp { font-size: 11.5px; color: var(--c-mu); font-variant-numeric: tabular-nums; }
+    .badge {
+      font-size: 11.5px; padding: 4px 10px; border-radius: 999px; white-space: nowrap;
+      background: var(--c-accent-soft); color: var(--c-accent); font-weight: 600;
+    }
+    .sticky-tools {
+      position: sticky;
+      top: var(--sticky-top, 126px);
+      z-index: 6;
+      margin: 14px -18px 0;
+      padding: 2px 18px 9px;
+      background: var(--c-card);
+      border-bottom: 1px solid var(--c-line);
+    }
+    .tools { margin-top: 0; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .search { position: relative; flex: 1 1 240px; display: flex; align-items: center; }
+    .search svg { position: absolute; left: 11px; width: 15px; height: 15px; stroke: var(--c-mu); fill: none; stroke-width: 1.8; }
+    input[type="search"] {
+      width: 100%; height: 38px; padding: 0 12px 0 33px; border-radius: 10px;
+      border: 1px solid var(--c-line); background: var(--c-soft); color: var(--c-ink);
+      font-size: 13px; font-family: inherit; outline: none;
+    }
+    input[type="search"]:focus { border-color: var(--c-accent); background: var(--c-card); }
+    .chips { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 12px; }
+    .chip {
+      display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 12px;
+      border-radius: 999px; border: 1px solid var(--c-line); background: var(--c-card);
+      color: var(--c-ink2); font-size: 12.5px; font-family: inherit; cursor: pointer;
+    }
+    .chip:hover { border-color: var(--c-accent); color: var(--c-accent); }
+    .chip[aria-pressed="true"] { background: var(--c-accent-soft); border-color: var(--c-accent); color: var(--c-accent); font-weight: 600; }
+    .chip small { font-size: 11px; opacity: .75; }
+    .result { margin: 12px 0 2px; font-size: 12px; color: var(--c-mu); }
+    .result b { color: var(--c-accent); font-weight: 600; }
+    .list { display: flex; flex-direction: column; gap: 0; margin-top: 4px; }
+    .item {
+      display: grid; grid-template-columns: 52px 1fr auto; gap: 12px; align-items: start;
+      padding: 12px 2px; border-top: 1px solid var(--c-line); cursor: pointer;
+    }
+    .item:first-child { border-top: 0; }
+    .item:hover { background: var(--c-soft); border-radius: 10px; }
+    .time { font-size: 12px; color: var(--c-mu); padding-top: 2px; font-variant-numeric: tabular-nums; }
+    .time b { display: block; font-size: 13.5px; color: var(--c-ink2); font-weight: 600; }
+    .time span { display: block; font-size: 11px; opacity: .85; }
+    .body { min-width: 0; }
+    .title { font-size: 14px; line-height: 1.55; font-weight: 600; margin: 0; color: var(--c-ink); }
+    .item:hover .title { color: var(--c-accent); }
+    .meta { margin: 5px 0 0; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 11.5px; color: var(--c-mu); }
+    .src { background: var(--c-soft); border: 1px solid var(--c-line); border-radius: 5px; padding: 1px 6px; color: var(--c-ink2); }
+    .meta .dt { color: var(--c-accent); font-weight: 700; font-variant-numeric: tabular-nums; }
+    .sum { margin: 8px 0 0; font-size: 12.5px; line-height: 1.8; color: var(--c-ink2); background: var(--c-soft); border-left: 3px solid var(--c-accent); border-radius: 0 8px 8px 0; padding: 9px 11px; }
+    .sum.muted { color: var(--c-mu); border-left-color: var(--c-line); }
+    .go { font-size: 11.5px; color: var(--c-accent); text-decoration: none; white-space: nowrap; padding-top: 3px; border-bottom: 1px dotted currentColor; }
+    .go:hover { opacity: .8; }
+    .foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--c-line); font-size: 11.5px; color: var(--c-mu); }
+    .pager { display: inline-flex; align-items: center; gap: 8px; }
+    .pager b { font-variant-numeric: tabular-nums; color: var(--c-ink2); font-weight: 600; }
+    .btn { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--c-line); background: var(--c-card); color: var(--c-ink2); font-size: 12.5px; font-family: inherit; cursor: pointer; }
+    .btn:hover { border-color: var(--c-accent); color: var(--c-accent); }
+    .btn[disabled] { opacity: .45; cursor: default; }
+    .note { margin-top: 12px; font-size: 12px; color: var(--c-mu); background: var(--c-soft); border-radius: 9px; padding: 9px 11px; line-height: 1.7; }
+    .empty { padding: 26px 8px; text-align: center; color: var(--c-mu); font-size: 13px; }
+    @media (max-width: 560px) {
+      .card { padding: 15px 13px 12px; border-radius: 14px; }
+      .sticky-tools { margin: 12px -13px 0; padding: 2px 13px 8px; }
+      .item { grid-template-columns: 1fr; gap: 6px; }
+      .time { display: flex; gap: 7px; align-items: baseline; padding-top: 0; }
+      .time b, .time span { display: inline; }
+      .go { justify-self: start; }
+    }
+  `;
+
+  var SEARCH_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>';
+
+  class MacauGovNews extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: 'open' });
+      this._items = [];          // 過去 30 天新聞（類別瀏覽用）
+      this._source = '全部';
+      this._query = '';          // 搜尋關鍵字（全庫搜尋）
+      this._page = 0;            // 目前分頁（0 起）
+      this._open = {};
+      this._loading = false;
+      this._searchLoading = false;
+      this._searchTotal = 0;
+      this._searchPages = 1;
+      this._searchRows = [];
+      this._searchToken = 0;     // 防止過期搜尋回應覆蓋新結果
+      this._updatedAt = null;
+      this._error = '';
+    }
+
+    static get observedAttributes() { return ['limit', 'theme']; }
+
+    get _limit() {
+      var n = parseInt(this.getAttribute('limit'), 10);
+      return isFinite(n) && n > 0 ? n : PAGE_SIZE;
+    }
+
+    get _searching() { return this._query.length > 0; }
+
+    connectedCallback() {
+      if (!this.shadowRoot.querySelector('.card')) this._shell();
+      /* 更新時機：每次開啟網頁載入一次過去 30 天新聞，不做背景輪詢 */
+      this._load();
+    }
+
+    attributeChangedCallback(name, oldV, newV) {
+      if (oldV === newV) return;
+      if (name === 'limit' && this._items.length) this._paint();
+    }
+
+    _shell() {
+      var style = document.createElement('style');
+      style.textContent = CSS;
+      var card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML =
+        '<div class="hd">' +
+          '<div class="hd-main">' +
+            '<h2><i class="dot" aria-hidden="true"></i><a class="title-link" href="https://www.gov.mo/zh-hant/news/" target="_blank" rel="noopener noreferrer" title="開啟政府新聞網站"><span>政府新聞</span></a></h2>' +
+            '<p>澳門特別行政區政府入口網站新聞頻道 · 類別顯示過去 30 天，搜尋涵蓋所有類別與全部年份 · 開啟頁面時更新</p>' +
+          '</div>' +
+          '<div class="hd-side">' +
+            '<span class="stamp" data-updated>連線中…</span>' +
+            '<span class="badge" data-badge>載入中…</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="sticky-tools">' +
+          '<div class="tools"><label class="search">' + SEARCH_ICON +
+            '<input type="search" data-q placeholder="搜尋所有類別、全部年份的關鍵字" aria-label="搜尋政府新聞">' +
+          '</label></div>' +
+          '<div class="chips" data-chips></div>' +
+          '<div class="result" data-result></div>' +
+        '</div>' +
+        '<div class="list" data-list></div>' +
+        '<div class="note" data-note hidden></div>' +
+        '<div class="foot"><span data-count></span>' +
+          '<span class="pager">' +
+            '<button class="btn" type="button" data-prev>上一頁</button>' +
+            '<b data-page></b>' +
+            '<button class="btn" type="button" data-next>下一頁</button>' +
+          '</span>' +
+        '</div>';
+      this.shadowRoot.appendChild(style);
+      this.shadowRoot.appendChild(card);
+
+      var self = this;
+      var input = card.querySelector('[data-q]');
+      var t = null;
+      input.addEventListener('input', function (e) {
+        var v = e.target.value.trim();
+        clearTimeout(t);
+        t = setTimeout(function () {
+          self._query = v;
+          self._page = 0;
+          if (v) self._doSearch();
+          else { self._searchRows = []; self._searchTotal = 0; self._searchPages = 1; self._paint(); }
+        }, 220);
+      });
+      card.querySelector('[data-chips]').addEventListener('click', function (e) {
+        var b = e.target.closest('[data-src]');
+        if (!b) return;
+        /* 一旦點類別，即離開全庫搜尋回到 30 天瀏覽 */
+        if (self._query) {
+          self._query = '';
+          input.value = '';
+          self._searchToken++;
+          self._searchRows = []; self._searchTotal = 0; self._searchPages = 1;
+        }
+        self._source = b.getAttribute('data-src');
+        self._page = 0;
+        self._paint();
+      });
+      card.querySelector('[data-list]').addEventListener('click', function (e) {
+        if (e.target.closest('[data-go]')) return;
+        var row = e.target.closest('[data-id]');
+        if (row) self._toggle(row.getAttribute('data-id'));
+      });
+      card.querySelector('[data-prev]').addEventListener('click', function () {
+        if (self._page <= 0) return;
+        self._page--;
+        if (self._searching) self._doSearch(); else self._paintList();
+      });
+      card.querySelector('[data-next]').addEventListener('click', function () {
+        if ((self._page + 1) * self._limit >= self._totalCount()) return;
+        self._page++;
+        if (self._searching) self._doSearch(); else self._paintList();
+      });
+    }
+
+    /** 過去 30 天新聞：先取第 1 頁讀取總頁數，再一次併發抓其餘頁 */
+    /** 供全站手動／自動重整呼叫：保留目前的瀏覽或搜尋狀態，只重新抓資料 */
+    refresh() {
+      if (this._searching) this._doSearch();
+      else this._load();
+    }
+
+    _load() {
+      var self = this;
+      if (this._loading) return;
+      this._loading = true;
+      this._setStatus('連線中…');
+
+      var base = API + '?per_page=100&orderby=date&order=desc&_fields=' + FIELDS + '&after=' + encodeURIComponent(sinceStamp());
+
+      function grab(page) {
+        return fetch(base + '&page=' + page, { cache: 'no-store', headers: { Accept: 'application/json' } })
+          .then(function (r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return r.json().then(function (rows) {
+              return { rows: rows, pages: Math.min(parseInt(r.headers.get('X-WP-TotalPages'), 10) || 1, 25) };
+            });
+          });
+      }
+
+      grab(1)
+        .then(function (first) {
+          var jobs = [first.rows];
+          for (var p = 2; p <= first.pages; p++) {
+            jobs.push(grab(p).then(function (res) { return res.rows; }).catch(function () { return []; }));
+          }
+          return Promise.all(jobs).then(function (groups) {
+            var all = [];
+            groups.forEach(function (g) { if (Array.isArray(g)) all = all.concat(g); });
+            return all;
+          });
+        })
+        .then(function (rows) {
+          if (!Array.isArray(rows)) throw new Error('回應格式不符');
+          var seen = {};
+          self._error = '';
+          self._items = rows.map(toItem)
+            .filter(function (x) { return x.id && x.date && !seen[x.id] && (seen[x.id] = 1); })
+            .sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+          self._updatedAt = nowHM();
+          self._paint();
+        })
+        .catch(function (err) {
+          self._error = err && err.message ? err.message : '連線失敗';
+          self._setStatus('連線失敗');
+          var note = self.shadowRoot.querySelector('[data-note]');
+          if (note) {
+            note.hidden = false;
+            note.innerHTML = '未能取得過去 30 天資料（' + esc(self._error) + '）。全庫搜尋仍可使用；請稍後重新開啟頁面重試。';
+          }
+          self._paintBadge();
+        })
+        .then(function () { self._loading = false; });
+    }
+
+    /** 全庫搜尋：用 API 的 search 參數查所有類別、全部年份，分頁由伺服器提供 */
+    _doSearch() {
+      var self = this;
+      var q = this._query;
+      var token = ++this._searchToken;
+      this._searchLoading = true;
+      this._setStatus('搜尋中…');
+      var res = self.shadowRoot.querySelector('[data-result]');
+      if (res) res.innerHTML = '正在搜尋全部類別、全部年份…';
+
+      var url = API + '?search=' + encodeURIComponent(q) +
+        '&per_page=' + this._limit + '&page=' + (this._page + 1) +
+        '&orderby=date&order=desc&_fields=' + FIELDS;
+
+      fetch(url, { cache: 'no-store', headers: { Accept: 'application/json' } })
+        .then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.json().then(function (rows) {
+            return {
+              rows: rows,
+              total: parseInt(r.headers.get('X-WP-Total'), 10) || 0,
+              pages: parseInt(r.headers.get('X-WP-TotalPages'), 10) || 1
+            };
+          });
+        })
+        .then(function (data) {
+          if (token !== self._searchToken) return;   // 已有更新的搜尋，丟棄舊結果
+          self._searchRows = Array.isArray(data.rows) ? data.rows.map(toItem) : [];
+          self._searchTotal = data.total || self._searchRows.length;
+          self._searchPages = Math.max(1, Math.min(data.pages || 1, 100));
+          self._searchLoading = false;
+          self._error = '';
+          self._paint();
+        })
+        .catch(function (err) {
+          if (token !== self._searchToken) return;
+          self._searchLoading = false;
+          self._searchRows = []; self._searchTotal = 0; self._searchPages = 1;
+          self._error = err && err.message ? err.message : '搜尋失敗';
+          self._paint();
+          var note = self.shadowRoot.querySelector('[data-note]');
+          if (note) {
+            note.hidden = false;
+            note.innerHTML = '搜尋時發生錯誤（' + esc(self._error) + '），請稍後再試。';
+          }
+        });
+    }
+
+    _setStatus(txt) {
+      var el = this.shadowRoot.querySelector('[data-updated]');
+      if (el) el.textContent = txt;
+    }
+
+    _sources() {
+      var map = {};
+      this._items.forEach(function (x) {
+        var k = x.source || '其他';
+        map[k] = (map[k] || 0) + 1;
+      });
+      return Object.keys(map).map(function (k) { return { name: k, n: map[k] }; })
+        .sort(function (a, b) { return b.n - a.n || a.name.localeCompare(b.name); });
+    }
+
+    /** 目前模式的可見總數：搜尋＝全庫符合數；瀏覽＝30 天經類別篩選後的數量 */
+    _totalCount() {
+      if (this._searching) return this._searchTotal;
+      if (this._source === '全部') return this._items.length;
+      return this._items.filter(function (x) { return (x.source || '其他') === this._source; }, this).length;
+    }
+
+    _paint() {
+      this._paintBadge();
+      this._paintChips();
+      this._paintList();
+      if (!this._searching) this._setStatus(this._updatedAt ? '更新於 ' + this._updatedAt : '連線中…');
+      var note = this.shadowRoot.querySelector('[data-note]');
+      if (note && !this._error) note.hidden = true;
+    }
+
+    _paintBadge() {
+      var b = this.shadowRoot.querySelector('[data-badge]');
+      if (!b) return;
+      if (this._searching) {
+        b.textContent = '全庫搜尋 · ' + this._searchTotal + ' 則';
+        return;
+      }
+      b.textContent = this._items.length ? '過去 30 天 · ' + this._items.length + ' 則' : '—';
+    }
+
+    _paintChips() {
+      var host = this.shadowRoot.querySelector('[data-chips]');
+      if (!host) return;
+      /* 類別按鈕只保留「全部」與指定機構（其餘機構一律不顯示） */
+      var KEEP = ['衛生局', '新聞局'];
+      var byName = {};
+      this._sources().forEach(function (s) { byName[s.name] = s.n; });
+      var list = KEEP.map(function (n) { return { name: n, n: byName[n] || 0 }; });
+      var total = this._items.length;
+      var cur = this._searching ? '全部' : this._source;
+      var out = ['<button class="chip" type="button" data-src="全部" aria-pressed="' + (cur === '全部') + '">全部<small>' + total + '</small></button>'];
+      list.forEach(function (s) {
+        out.push('<button class="chip" type="button" data-src="' + esc(s.name) + '" aria-pressed="' + (cur === s.name) + '">' +
+          esc(s.name) + '<small>' + s.n + '</small></button>');
+      });
+      host.innerHTML = out.join('');
+    }
+
+    _paintList() {
+      var host = this.shadowRoot.querySelector('[data-list]');
+      var res = this.shadowRoot.querySelector('[data-result]');
+      var cnt = this.shadowRoot.querySelector('[data-count]');
+      var pg = this.shadowRoot.querySelector('[data-page]');
+      var prev = this.shadowRoot.querySelector('[data-prev]');
+      var next = this.shadowRoot.querySelector('[data-next]');
+      if (!host) return;
+
+      var limit = this._limit;
+      var total = this._totalCount();
+      var pages = Math.max(1, Math.ceil(total / limit));
+      if (this._page >= pages) this._page = pages - 1;
+
+      var rows;
+      if (this._searching) {
+        rows = this._searchRows;
+      } else {
+        var pool = this._source === '全部' ? this._items
+          : this._items.filter(function (x) { return (x.source || '其他') === this._source; }, this);
+        rows = pool.slice(this._page * limit, this._page * limit + limit);
+      }
+
+      if (cnt) cnt.textContent = this._searching
+        ? '全部類別 · 全部年份 · 共 ' + total + ' 則'
+        : '共 ' + total + ' 則' + (total !== this._items.length ? '（30 天內已篩選）' : '');
+      if (pg) pg.textContent = (this._page + 1) + ' / ' + pages + ' 頁';
+      if (prev) prev.disabled = this._page <= 0 || (this._searching && this._searchLoading);
+      if (next) next.disabled = this._page + 1 >= pages || (this._searching && this._searchLoading);
+      if (res) {
+        if (this._searching) {
+          res.innerHTML = '搜尋「<b>' + esc(this._query) + '</b>」· 所有類別 · 全部年份 · 符合 ' + total + ' 則';
+        } else {
+          res.textContent = this._source !== '全部'
+            ? '過去 30 天 · 顯示 ' + rows.length + ' 則 · ' + this._source
+            : '';
+        }
+      }
+      if (!rows.length) {
+        host.innerHTML = '<div class="empty">' +
+          (this._searching
+            ? (this._searchLoading ? '正在搜尋全部類別、全部年份…' : '沒有符合關鍵字的新聞（已搜尋所有類別、全部年份）')
+            : (this._items.length ? '沒有符合條件的稿件' : '正在取得最新稿件…')) +
+          '</div>';
+        return;
+      }
+      var today = macauToday();
+      host.innerHTML = rows.map(function (x) {
+        var sum = this._open[x.id];
+        var day = x.date.slice(0, 10);
+        var dayLabel = day === today ? '今日' : md(x.date);
+        return '<div class="item" data-id="' + esc(x.id) + '">' +
+          '<div class="time"><b>' + esc(hhmm(x.date)) + '</b><span>' + esc(dayLabel) + '</span></div>' +
+          '<div class="body">' +
+            '<p class="title">' + esc(x.title) + '</p>' +
+            '<p class="meta">' +
+              (x.source ? '<span class="src">' + esc(x.source) + '</span>' : '') +
+              '<span class="dt">' + esc(x.date.slice(0, 10)) + ' ' + esc(hhmm(x.date)) + '</span>' +
+            '</p>' +
+            (sum !== undefined ? '<div class="sum' + (sum ? '' : ' muted') + '">' + (sum ? esc(sum) : '摘要載入中…') + '</div>' : '') +
+          '</div>' +
+          '<a class="go" href="' + esc(x.link) + '" target="_blank" rel="noopener" data-go>原文 ↗</a>' +
+        '</div>';
+      }, this).join('');
+    }
+
+    /** 展開時才抓單筆內文，避免載入時傳輸大量 HTML */
+    _toggle(id) {
+      if (this._open[id] !== undefined) {
+        delete this._open[id];
+        this._paintList();
+        return;
+      }
+      this._open[id] = '';
+      this._paintList();
+      var self = this;
+      fetch(API + '/' + encodeURIComponent(id) + '?_fields=content', { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          self._open[id] = plain(d && d.content && d.content.rendered, 220) || '（此稿暫無摘要，請點「原文」查閱。）';
+          self._paintList();
+        })
+        .catch(function () {
+          self._open[id] = '（摘要載入失敗，請點「原文」查看）';
+          self._paintList();
+        });
+    }
+  }
+
+  if (window.customElements) window.customElements.define('macau-gov-news', MacauGovNews);
+})();
+</script>
 </footer>
 
 <script>
@@ -6962,7 +7504,7 @@
   var acc = document.getElementById('arrivals-acc');
   var btn = document.getElementById('arrivals-btn');
   var panel = document.getElementById('arrivals-panel');
-  var widgets = document.querySelectorAll('macau-arrivals-widget, macau-departures-widget, macau-weather-widget, macau-warnings-widget, macau-street-history-widget, macau-tour-widget, macau-registry-widget, macau-busstops-widget');
+  var widgets = document.querySelectorAll('macau-arrivals-widget, macau-departures-widget, macau-weather-widget, macau-warnings-widget, macau-street-history-widget, macau-tour-widget, macau-registry-widget, macau-busstops-widget, macau-gov-news');
   /* 主題不記憶：每次載入一律淺色，深色僅能由按鈕手動切換。 */
 
   /* ---------- 自動重整：僅天氣預報與飛機起降每 5 分鐘一次 ----------
@@ -7056,6 +7598,18 @@
 
   refreshBtn.addEventListener('click', refreshAll);
 
+  /* ---------- 全站靜默自動更新：網頁開啟期間每 5 分鐘在原地重整所有資料 ----------
+     不顯示任何設定或提示、不轉動按鈕、不寫入「上次更新」；保留分頁、類別、搜尋與捲動位置。
+     天氣／航班等元件已有自身 5 分鐘計時器，故此處略過以免重複抓取；背景分頁亦略過。 */
+  var AUTO_REFRESH_MS = 5 * 60 * 1000;
+  setInterval(function () {
+    if (document.hidden) return;
+    Array.prototype.forEach.call(widgets, function (w) {
+      if (AUTO_WIDGETS.indexOf(w.localName) >= 0) return;
+      if (typeof w.refresh === 'function') w.refresh();
+    });
+  }, AUTO_REFRESH_MS);
+
   /* ---------- 主題 ---------- */
   function applyTheme(theme) {
     root.setAttribute('data-theme', theme);
@@ -7121,7 +7675,7 @@
   /* ---------- 分類切換（預設只顯示「天氣預報」） ----------
      其餘分類的資料必須按下對應按鈕才會出現；切換時一併展開該分類的卡片，
      讓使用者按一次就能看到內容，不必再逐張點開。 */
-  var VIEWS = ['weather', 'flights', 'street', 'tour', 'bus', 'registry'];
+  var VIEWS = ['weather', 'flights', 'street', 'tour', 'bus', 'registry', 'news'];
   var viewButtons = document.querySelectorAll('.view-tab');
   var viewPanels = document.querySelectorAll('[data-view-panel]');
 
@@ -7153,7 +7707,7 @@
     b.addEventListener('click', function () { setView(b.getAttribute('data-view')); });
   });
 
-  var initialView = 'weather';
+  var initialView = 'news';
   var viewHash = (location.hash || '').replace(/^#/, '');
   if (VIEWS.indexOf(viewHash) >= 0) {
     initialView = viewHash;
@@ -7190,7 +7744,7 @@
   ['macau-arrivals:error', 'macau-departures:error',
    'macau-weather:error', 'macau-warnings:error',
    'macau-street:error', 'macau-tour:error', 'macau-registry:error',
-   'macau-bus:error'].forEach(function (name) {
+   'macau-bus:error', 'macau-gov-news:error'].forEach(function (name) {
     document.addEventListener(name, function (e) {
       if (window.console) console.warn('[' + name + '] 資料更新失敗：', e.detail && e.detail.message);
     });
