@@ -6524,7 +6524,6 @@
     { name: '巴士報站', desc: '即時到站資訊', href: BUS_ARRIVAL },
     { name: '點對點查詢', desc: '規劃乘車路線', href: BUS_POINT },
     { name: '巴士站分區資料', desc: '依分區查閱站點', href: BUS_ZONE },
-    { name: '巴士路線資料', desc: '政府開放數據集', href: CATALOG_URL },
     { name: '交通事務局', desc: '部門首頁', href: DSAT_HOME }
   ];
 
@@ -7099,24 +7098,17 @@
     .srcs { position: relative; z-index: 1; margin-top: 18px; padding-top: 14px;
       border-top: 1px solid var(--c-line); }
     .srcs h3 { margin: 0 0 10px; font-size: 13px; font-weight: 650; color: var(--c-muted); }
-    /* 相關連結固定 3 欄：6 個連結在桌面與手機皆為 3 × 2 */
-    .src-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
-    .src-row { display: block; min-width: 0; padding: 9px 12px; border-radius: 12px; text-decoration: none;
-      background: var(--c-tile); border: 1px solid var(--c-line); color: var(--c-text); }
-    .src-row:hover { border-color: var(--c-accent); }
-    .src-name { display: block; font-size: 12.5px; font-weight: 600; color: var(--c-accent-2);
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .src-desc { display: block; margin-top: 2px; font-size: 11px; color: var(--c-faint);
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* 相關連結：純文字連結，5 個 */
+    .src-grid { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+    .src-row { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0;
+      text-decoration: none; color: var(--c-accent-2); }
+    .src-row:hover .src-name { text-decoration: underline; text-underline-offset: 2px; }
+    .src-name { font-size: 12.5px; font-weight: 600; color: var(--c-accent-2); }
+    .src-desc { font-size: 11px; color: var(--c-faint); }
     .credit { margin-top: 12px; font-size: 11px; color: var(--c-faint); }
-    @container (max-width: 760px) { .src-grid { gap: 7px; } }
     @container (max-width: 460px) {
-      .src-grid { gap: 6px; }
-      .src-row { padding: 8px 6px; }
-      .src-name { font-size: 11.5px; white-space: normal; overflow: visible;
-        text-overflow: clip; overflow-wrap: anywhere; line-height: 1.35; }
-      .src-desc { font-size: 10px; white-space: normal; overflow: visible;
-        text-overflow: clip; overflow-wrap: anywhere; line-height: 1.3; }
+      .src-name { font-size: 11.5px; }
+      .src-desc { font-size: 10px; }
     }
   `;
 
