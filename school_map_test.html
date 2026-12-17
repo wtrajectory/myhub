@@ -175,20 +175,38 @@
   body.side-open #menu-btn{display:none}
   #side-overlay{display:none;position:fixed;inset:0;z-index:80;background:rgba(12,28,48,.35);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
   #side-overlay.open{display:block}
+  /* 手機／觸控裝置：關閉毛玻璃與濾鏡（省記憶體、求順暢），回到原本白底操作區主題 */
   @media(max-width:760px),(hover:none){
     #app{display:block;height:100vh;width:100vw}
     #map-wrap{position:absolute;inset:0;width:100vw;height:100vh}
-    #side{position:fixed;top:12px;left:12px;bottom:12px;width:min(348px,86vw);height:auto;transform:translate3d(calc(-100% - 24px),0,0);transition:transform .3s cubic-bezier(.32,.72,0,1);z-index:90;will-change:transform;
-      -webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%)}
+    #side{position:fixed;top:0;left:0;bottom:0;width:min(340px,88vw);height:100vh;background:#fff;border:none;border-right:1px solid var(--line);border-radius:0;box-shadow:0 8px 32px rgba(0,0,0,.25);
+      -webkit-backdrop-filter:none;backdrop-filter:none;transform:translate3d(-100%,0,0);transition:transform .28s cubic-bezier(.4,0,.2,1);z-index:90;will-change:transform}
     #side.open{transform:translate3d(0,0,0)}
-    #menu-btn{display:flex}
-    .scale{left:12px}
-    #geo-btn{right:12px;bottom:28px;width:48px;height:48px}
+    #menu-btn{display:flex;background:#fff;border:1px solid #d8e0e8;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.18);-webkit-backdrop-filter:none;backdrop-filter:none}
+    #mode-tabs{display:flex;gap:0;margin:10px 12px 0;padding:0;border-radius:0;background:transparent;box-shadow:none}
+    #mode-tabs button{flex:1;padding:8px 0;font-size:12.5px;font-weight:700;border:1px solid #d8e0e8;border-radius:0;background:#f5f8fb;color:#44546a;box-shadow:none}
+    #mode-tabs button:first-child{border-radius:8px 0 0 8px}
+    #mode-tabs button:last-child{border-radius:0 8px 8px 0;border-left:none}
+    #mode-tabs button.active{background:#185fa5;border-color:#185fa5;color:#fff;box-shadow:none}
+    #map-search{padding:10px 12px}
+    #place-q{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;box-shadow:none}
+    #place-q:focus{box-shadow:0 0 0 2px rgba(24,95,165,.2)}
+    #place-results,#news-panel,#popup{background:#fff;border:1px solid #d8e0e8;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.16);-webkit-backdrop-filter:none;backdrop-filter:none}
+    .filters select,.filters input{background:#fff;box-shadow:none;border:1px solid var(--line)}
+    .map-foot{padding:8px 12px 10px}
+    .scale{left:12px;background:rgba(255,255,255,.88);-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+    #geo-btn{right:12px;bottom:28px;width:48px;height:48px;background:#fff;border:1px solid #d8e0e8;box-shadow:0 2px 8px rgba(0,0,0,.2);-webkit-backdrop-filter:none;backdrop-filter:none}
+    #fit-btn{width:36px;height:36px;background:#fff;border:1px solid #d8e0e8;box-shadow:0 2px 8px rgba(0,0,0,.2);-webkit-backdrop-filter:none;backdrop-filter:none}
+    #side-overlay{background:rgba(0,0,0,.35);-webkit-backdrop-filter:none;backdrop-filter:none}
     #zoombar{width:min(240px,62vw);bottom:16px;gap:10px}
-    #fit-btn{width:36px;height:36px}
     #zoom-slider{height:36px}
+    #zoom-slider::-webkit-slider-runnable-track{background:rgba(255,255,255,.92);box-shadow:0 1px 3px rgba(0,0,0,.35)}
     #zoom-slider::-webkit-slider-thumb{width:24px;height:24px;margin-top:-10px}
     #zoom-slider::-moz-range-thumb{width:24px;height:24px}
+    /* 圖釘／定位點／搜尋標記：移除 drop-shadow 濾鏡與脈衝動畫，減少合成層與記憶體 */
+    .pin{filter:none}
+    #search-pin{filter:none}
+    #geo-dot::before{animation:none;opacity:.3;transform:scale(1.5)}
   }
 </style>
 <!-- Google Analytics（合法位置：在 head 內最末，CSS 之後） -->
