@@ -30,7 +30,7 @@
   #mode-tabs button.active{background:rgba(255,255,255,.95);color:#0b1622;font-weight:700;box-shadow:0 1px 3px rgba(12,28,48,.18),0 0 0 .5px rgba(12,28,48,.05)}
   #map-search{display:none;padding:12px;position:relative}
   body.mode-map #map-search{display:block}
-  #place-q{width:100%;font-size:13px;padding:10px 12px 10px 34px;border:none;border-radius:12px;color:var(--ink);font-family:inherit;outline:none;
+  #place-q{width:100%;font-size:13px;padding:10px 38px 10px 34px;border:none;border-radius:12px;color:var(--ink);font-family:inherit;outline:none;
     background:rgba(255,255,255,.72) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236b7c8f' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='7'/%3E%3Cpath d='M16 16l5 5'/%3E%3C/svg%3E") no-repeat 12px center;
     background-size:14px 14px;
     box-shadow:inset 0 0 0 1px rgba(12,28,48,.07),0 1px 2px rgba(12,28,48,.05);
@@ -158,6 +158,14 @@
   #tiles-old img{position:absolute;image-rendering:auto;user-select:none;-webkit-user-drag:none}
   /* 分區線：正片疊底，地名／路名維持在線條之上；置於圖釘之下不影響點擊 */
   #zone-svg{position:absolute;left:0;top:0;width:100%;height:100%;z-index:5;pointer-events:none;mix-blend-mode:multiply;overflow:visible;transform-origin:0 0;will-change:transform}
+  #hl-svg{position:absolute;left:0;top:0;width:100%;height:100%;z-index:7;pointer-events:none;overflow:visible;transform-origin:0 0;will-change:transform}
+  /* 搜索框右側綠色清除按鈕（School 與 Map 共用） */
+  .search-box{position:relative;display:block;width:100%}
+  .search-box input{width:100%;padding-right:38px}
+  .clear-btn{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:24px;height:24px;padding:0;border:none;border-radius:50%;background:#16a34a;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;line-height:1;box-shadow:0 1px 4px rgba(22,163,74,.35);transition:background-color .15s ease,transform .1s ease;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+  .clear-btn:hover{background:#15803d}
+  .clear-btn:active{background:#166534;transform:translateY(-50%) scale(.92)}
+  .clear-btn svg{display:block;pointer-events:none}
   #pins{position:absolute;inset:0;pointer-events:none;will-change:transform;transform-origin:0 0;z-index:6}
   .pin{position:absolute;left:0;top:0;width:20px;height:26px;pointer-events:auto;cursor:pointer;filter:drop-shadow(0 1px 2px rgba(0,0,0,.3))}
   .pin svg{display:block}
@@ -194,7 +202,7 @@
     #mode-tabs button:last-child{border-radius:0 8px 8px 0;border-left:none}
     #mode-tabs button.active{background:#185fa5;border-color:#185fa5;color:#fff;box-shadow:none}
     #map-search{padding:10px 12px}
-    #place-q{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;box-shadow:none}
+    #place-q{padding:8px 38px 8px 34px;border:1px solid var(--line);border-radius:8px;background:#fff;box-shadow:none}
     #place-q:focus{box-shadow:0 0 0 2px rgba(24,95,165,.2)}
     #place-results,#news-panel,#popup{background:#fff;border:1px solid #d8e0e8;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.16);-webkit-backdrop-filter:none;backdrop-filter:none}
     .filters select,.filters input{background:#fff;box-shadow:none;border:1px solid var(--line)}
@@ -232,7 +240,10 @@
       <button id="tab-school" type="button">School</button>
     </div>
     <div id="map-search">
-      <input id="place-q" type="text" placeholder="搜尋大廈／街道／地點…" autocomplete="off" aria-label="地點搜索">
+      <div class="search-box">
+        <input id="place-q" type="text" placeholder="搜尋大廈／街道／地點…" autocomplete="off" aria-label="地點搜索">
+        <button id="place-clear" type="button" class="clear-btn" title="清除搜索" aria-label="清除搜索"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
       <div id="place-results"></div>
     </div>
     <header>
@@ -246,7 +257,10 @@
       <div id="news-panel"></div>
     </header>
     <div class="filters">
-      <input id="q" placeholder="搜尋名稱或地址…" aria-label="搜尋">
+      <div class="search-box">
+        <input id="q" placeholder="搜尋名稱或地址…" aria-label="搜尋">
+        <button id="q-clear" type="button" class="clear-btn" title="清除搜尋" aria-label="清除搜尋"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
       <select id="district" aria-label="區份篩選"></select>
       <select id="eff" aria-label="生效日期篩選"></select>
     </div>
@@ -254,13 +268,14 @@
     <div id="list"></div>
     <div class="map-foot">
       <div>底圖：<a href="https://webmap.gis.gov.mo" target="_blank" rel="noopener">澳門網上地圖</a>（地圖繪製暨地籍局／土地工務局）</div>
-      <div class="ai-note">AI 製作，僅供參考！</div>
+      <div class="ai-note">AI 製作，僅供參考！需要完整功能請前往官網。</div>
     </div>
   </aside>
   <div id="map-wrap">
     <div id="tiles-old"></div>
     <div id="tiles"></div>
     <svg id="zone-svg" xmlns="http://www.w3.org/2000/svg"><g id="lines-g"></g></svg>
+    <svg id="hl-svg" xmlns="http://www.w3.org/2000/svg"><g id="hl-g"></g></svg>
     <div id="pins"></div>
     <div id="popup"></div>
     <div id="geo-dot" title="我目前的位置"></div>
@@ -462,6 +477,36 @@ function drawZones(){
    for(let i=0;i<pts.length;i++){const q=pts[i],sc=zLay(q[0],q[1]);sp[i]=[sc[0],sc[1],q[2]||0];if(q[2]===2&&q.length>3)sp[i].push(q[3]);}
    d=zPath(sp);}
   zP[c.id].casing.setAttribute('d',d);zP[c.id].line.setAttribute('d',d);}}
+// ══════════════════════════════════════════════════════════════════
+// 街道搜索高亮（地籍局 Centerline 幾何）：畫整條馬路而不是單一點
+// ══════════════════════════════════════════════════════════════════
+const hlSvg=document.getElementById('hl-svg'),hlG=document.getElementById('hl-g');
+const hlCasing=document.createElementNS(zNS,'path'),hlLine=document.createElementNS(zNS,'path');
+hlCasing.setAttribute('fill','none');hlCasing.setAttribute('stroke','#ffffff');hlCasing.setAttribute('stroke-opacity','0.92');
+hlCasing.setAttribute('stroke-width','11');hlCasing.setAttribute('stroke-linecap','round');hlCasing.setAttribute('stroke-linejoin','round');
+hlLine.setAttribute('fill','none');hlLine.setAttribute('stroke','#1a73e8');hlLine.setAttribute('stroke-opacity','0.95');
+hlLine.setAttribute('stroke-width','6.5');hlLine.setAttribute('stroke-linecap','round');hlLine.setAttribute('stroke-linejoin','round');
+hlG.appendChild(hlCasing);hlG.appendChild(hlLine);
+let streetHL=null,hlKey='';
+function clearStreetHL(){
+ if(!streetHL&&!hlKey)return;
+ streetHL=null;hlKey='';
+ hlCasing.setAttribute('d','');hlLine.setAttribute('d','');
+}
+function drawStreetHL(){
+ if(!streetHL)return;
+ const key=layout.z+'|'+layout.cx.toFixed(2)+'|'+layout.cy.toFixed(2)+'|'+VW+'x'+VH+'|'+streetHL.v;
+ if(key===hlKey)return;hlKey=key;
+ let d='';
+ for(const path of streetHL.paths){
+  if(!path||!path.length)continue;
+  for(let i=0;i<path.length;i++){
+   const p=zLay(path[i][0],path[i][1]);
+   d+=(i?'L':'M')+zFmt(p[0])+' '+zFmt(p[1]);
+  }
+ }
+ hlCasing.setAttribute('d',d);hlLine.setAttribute('d',d);
+}
 
 function applyView(){
  clampCenter();
@@ -474,7 +519,7 @@ function applyView(){
  const t=(sc>0.9999&&sc<1.0001)
    ?'translate3d('+tx.toFixed(2)+'px,'+ty.toFixed(2)+'px,0)'
    :'translate3d('+tx.toFixed(2)+'px,'+ty.toFixed(2)+'px,0) scale('+sc.toFixed(5)+')';
- tiles.style.transform=t;pins.style.transform=t;zSvg.style.transform=t;
+ tiles.style.transform=t;pins.style.transform=t;zSvg.style.transform=t;hlSvg.style.transform=t;
  if(oldLayout){   // 舊層按它自己的 layout 對齊當前視野，換層瞬間無跳動
    const scO=res(oldLayout.z)/rV;
    const txO=(oldLayout.cx-view.cx)/rV+W/2*(1-scO);
@@ -482,6 +527,7 @@ function applyView(){
    tilesOld.style.transform='translate3d('+txO.toFixed(2)+'px,'+tyO.toFixed(2)+'px,0) scale('+scO.toFixed(5)+')';
  }
  drawZones();   // 分區線：僅在 layout 改變時重繪，其餘跟隨 tiles 的 transform
+ drawStreetHL();   // 街道搜索高亮：與圖磚同步平移縮放
  const m=100*rV,st=m>=1000?(m/1000).toFixed(1)+' km':Math.round(m)+' m';
  if(st!==lastScale){lastScale=st;scaleEl.textContent=st;}
  syncSlider();   // 拉軸與目前縮放層級同步
@@ -530,7 +576,6 @@ function drawSearchPin(){
 }
 function closePlaceResults(){const el=$('#place-results');el.classList.remove('open');el.innerHTML='';}
 function escHtml(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-function escHtml(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 let placeSeq=0,placeTimer=0,placeItems=[],placeCoords={};
 const PLACE_API='https://webmap.gis.gov.mo/newwebmap/MGIS_new/dwr/call/plaincall/InstanceQry/findSpatialResults';
 function placeSearch(q){
@@ -553,7 +598,9 @@ function cacheCoords(list){
   const x=parseFloat(r.x),y=parseFloat(r.y);
   if(!isFinite(x)||!isFinite(y))continue;
   const desc=r.description?String(r.description).split('&_&')[0].trim():'';
-  if(!placeCoords[name])placeCoords[name]={x:x,y:y,sub:(desc&&desc!==name)?desc:''};
+  const info={x:x,y:y,sub:(desc&&desc!==name)?desc:'',type:String(r.type||''),id:r.id||''};
+  if(!placeCoords[name])placeCoords[name]=info;
+  else if(String(placeCoords[name].type)!=='2'&&info.type==='2')placeCoords[name]=info;   // 同名時街道優先（可畫整條馬路）
  }
 }
 function renderPlaceItems(items){
@@ -592,22 +639,100 @@ async function runPlaceSearch(q){
 }
 async function pickPlace(name){
  closePlaceResults();$('#place-q').value=name;
+ setSide(false);   // 手機點選結果後收起側欄，讓地圖與高亮完整可見
  let c=placeCoords[name];
  if(!c){
   const list=await fetchFullResults(name).catch(()=>null);
   if(list&&list.length){
    cacheCoords(list);
    c=placeCoords[name];
-   if(!c){const r=list[0];const x=parseFloat(r.x),y=parseFloat(r.y);if(isFinite(x)&&isFinite(y))c={x:x,y:y};}
+   if(!c){
+    const r=list.find(r=>((r.cname||r.sname||r.ename||r.pname||'').trim())===name)||list[0];
+    const x=parseFloat(r.x),y=parseFloat(r.y);
+    if(isFinite(x)&&isFinite(y))c={x:x,y:y,type:String(r.type||''),id:r.id||''};
+   }
   }
  }
  if(!c||!isFinite(c.x)||!isFinite(c.y))return;
+ if(String(c.type)==='2'&&c.id){   // 街道：顯示整條馬路
+  await showStreet(c);
+  return;
+ }
+ clearStreetHL();
  searchPt=[c.x,c.y];geoFollow=false;view.cx=c.x;view.cy=c.y;view.z=zForMeters(70);relayout();
+}
+// ── 街道幾何：官方 Centerline 圖層（與地籍局網上地圖相同的整條道路線） ──
+const STREET_QUERY='https://webmap.gis.gov.mo/arcgis/rest/services/WebMap/Macau_T/MapServer/4/query';
+const streetCache={};
+async function fetchStreetPaths(id){
+ const key=String(id);
+ if(streetCache[key])return streetCache[key];
+ const url=STREET_QUERY+'?where='+encodeURIComponent('FID_1 = '+Number(id))+'&returnGeometry=true&outFields=FID_1,CNAME&f=json';
+ const res=await fetch(url);
+ const data=await res.json();
+ const paths=[];
+ for(const f of (data&&data.features)||[]){
+  const g=f&&f.geometry;
+  if(g&&Array.isArray(g.paths))for(const p of g.paths)if(p&&p.length)paths.push(p);
+ }
+ if(paths.length)streetCache[key]=paths;
+ return paths.length?paths:null;
+}
+function fitStreet(paths){
+ let xmin=Infinity,ymin=Infinity,xmax=-Infinity,ymax=-Infinity;
+ for(const path of paths)for(const p of path){
+  const x=p[0],y=p[1];
+  if(!isFinite(x)||!isFinite(y))continue;
+  if(x<xmin)xmin=x;if(x>xmax)xmax=x;if(y<ymin)ymin=y;if(y>ymax)ymax=y;
+ }
+ if(!isFinite(xmin))return false;
+ const desktop=VW>760;
+ const leftPad=desktop?372:16,rightPad=desktop?24:16,topPad=desktop?24:24,bottomPad=desktop?84:96;
+ const availW=Math.max(120,VW-leftPad-rightPad),availH=Math.max(120,VH-topPad-bottomPad);
+ const needR=Math.max((xmax-xmin)/availW,(ymax-ymin)/availH);   // 每像素至少代表幾公尺才裝得下
+ let lo=4,hi=16;
+ for(let i=0;i<40;i++){const mid=(lo+hi)/2;if(res(mid)>needR)lo=mid;else hi=mid;}
+ let z=(lo+hi)/2;
+ z=Math.min(z,zForMeters(50));z=Math.max(z,4);   // 最短街道也不放大超過 50m 比例尺
+ view.z=z;
+ const r=res(z),sx=leftPad+availW/2,sy=topPad+availH/2;
+ const bcx=(xmin+xmax)/2,bcy=(ymin+ymax)/2;
+ view.cx=bcx-(sx-VW/2)*r;
+ view.cy=bcy+(sy-VH/2)*r;
+ return true;
+}
+async function showStreet(c){
+ let paths=null;
+ try{paths=await fetchStreetPaths(c.id);}catch(e){}
+ if(paths&&paths.length){
+  searchPt=null;$('#search-pin').style.display='none';
+  geoFollow=false;
+  streetHL={paths:paths,v:(streetHL?streetHL.v:0)+1};
+  if(!fitStreet(paths)){view.cx=c.x;view.cy=c.y;view.z=zForMeters(70);}
+  relayout();
+ }else{   // 幾何取不到時退回原本的單點標記
+  clearStreetHL();
+  searchPt=[c.x,c.y];geoFollow=false;view.cx=c.x;view.cy=c.y;view.z=zForMeters(70);relayout();
+ }
 }
 $('#place-q').addEventListener('input',e=>placeSearch(e.target.value));
 $('#place-q').addEventListener('focus',e=>{if(e.target.value.trim())placeSearch(e.target.value);});
 $('#place-q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(placeTimer);const q=e.target.value.trim();if(q)runPlaceSearch(q);}});
 document.addEventListener('click',e=>{if(!e.target.closest('#map-search'))closePlaceResults();});
+// 綠色清除按鈕：清除搜索欄文字（Map 同時清除標記／街道高亮；School 重新篩選列表）
+$('#place-clear').addEventListener('click',()=>{
+ placeSeq++;clearTimeout(placeTimer);
+ $('#place-q').value='';
+ closePlaceResults();
+ searchPt=null;$('#search-pin').style.display='none';
+ clearStreetHL();
+ $('#place-q').focus();
+});
+$('#q-clear').addEventListener('click',()=>{
+ $('#q').value='';
+ renderList();
+ $('#q').focus();
+});
 function setMode(m){
  mode=m;
  document.body.classList.toggle('mode-map',m==='map');
@@ -620,6 +745,7 @@ function setMode(m){
    closePlaceResults();
  }else{
    searchPt=null;$('#search-pin').style.display='none';
+   clearStreetHL();
    closePlaceResults();$('#place-q').value='';
  }
  relayout();
