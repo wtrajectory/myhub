@@ -177,7 +177,7 @@
   #menu-btn span{display:block;height:2px;border-radius:2px;background:#1f2d3d}
   #menu-btn[aria-expanded="true"]{background:rgba(255,244,230,.9);border-color:#f97316}
   body.side-open #menu-btn{display:none}
-  #side-overlay{display:none;position:fixed;inset:0;z-index:80;background:rgba(12,28,48,.35);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+  #side-overlay{display:none;position:fixed;inset:0;z-index:15;background:rgba(12,28,48,.35);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
   #side-overlay.open{display:block}
   /* 手機／觸控裝置：關閉毛玻璃與濾鏡（省記憶體、求順暢），回到原本白底操作區主題 */
   @media(max-width:760px),(hover:none){
@@ -202,7 +202,13 @@
     .scale{left:calc(12px + env(safe-area-inset-left,0px));bottom:calc(14px + env(safe-area-inset-bottom,0px));background:rgba(255,255,255,.88);-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:0 1px 3px rgba(0,0,0,.12)}
     #geo-btn{right:calc(12px + env(safe-area-inset-right,0px));bottom:calc(28px + env(safe-area-inset-bottom,0px));width:48px;height:48px;background:#fff;border:1px solid #d8e0e8;box-shadow:0 2px 8px rgba(0,0,0,.2);-webkit-backdrop-filter:none;backdrop-filter:none}
     #fit-btn{width:36px;height:36px;background:#fff;border:1px solid #d8e0e8;box-shadow:0 2px 8px rgba(0,0,0,.2);-webkit-backdrop-filter:none;backdrop-filter:none}
-    #side-overlay{background:rgba(0,0,0,.35);-webkit-backdrop-filter:none;backdrop-filter:none}
+    #side-overlay{z-index:80;background:rgba(0,0,0,.35);-webkit-backdrop-filter:none;backdrop-filter:none}
+    /* 統計列固定一行不換行：手機縮小字級與內距，真的放不下時可橫向滑動 */
+    #side header{padding:12px 10px 9px}
+    .stats{flex-wrap:nowrap;gap:3px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+    .stats::-webkit-scrollbar{display:none}
+    .stats button{flex:0 0 auto;white-space:nowrap;font-size:10px;line-height:1.35;padding:2px 5px;border-radius:8px}
+    .stats .btn-reset{padding:2px 5px}
     #zoombar{width:min(240px,62vw);bottom:calc(16px + env(safe-area-inset-bottom,0px));gap:10px}
     #zoom-slider{height:36px}
     #zoom-slider::-webkit-slider-runnable-track{background:rgba(255,255,255,.92);box-shadow:0 1px 3px rgba(0,0,0,.35)}
@@ -214,13 +220,19 @@
     #geo-dot::before{animation:none;opacity:.3;transform:scale(1.5)}
   }
 </style>
-
+<!-- Google Analytics（合法位置：在 head 內最末，CSS 之後） -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-EZTW98Q8GK"></script>
+<script>
+window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());
+gtag('config', 'G-EZTW98Q8GK');
 </script>
 </head>
 <body class="mode-map">
 <button id="menu-btn" aria-label="開啟選單" aria-expanded="false"><span></span><span></span><span></span></button>
-<div id="side-overlay"></div>
 <div id="app">
+  <div id="side-overlay"></div>
   <aside id="side">
     <div id="mode-tabs">
       <button id="tab-map" type="button" class="active">Map</button>
