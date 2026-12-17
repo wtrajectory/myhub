@@ -946,19 +946,58 @@ function placeGeoPopup(){
 }
 function showGeoPopup(html){
   popupKind='geo';
+  const guide=/id="geo-retry"/.test(html);
   popup.innerHTML=html;popup.style.display='block';
-  const c=$('#pclose');if(c)c.onclick=()=>{popupKind=null;popup.style.display='none';};
+  popup.style.maxWidth=guide?'min(340px,calc(100vw - 24px))':'';
+  popup.style.maxHeight=guide?'72vh':'';
+  popup.style.overflowY=guide?'auto':'';
+  const c=$('#pclose');if(c)c.onclick=e=>{e.stopPropagation();popupKind=null;popup.style.display='none';};
+  if(guide)bindGeoGuide();
   if(geoPos)placeGeoPopup();
-  else{popup.style.left=Math.max(8,Math.min(VW-292,Math.round((VW-280)/2)))+'px';popup.style.top=Math.max(8,Math.min(VH-160,Math.round(VH*0.18)))+'px';}
+  else{
+    const w=popup.offsetWidth,h=popup.offsetHeight;
+    popup.style.left=Math.max(8,Math.round((VW-w)/2))+'px';
+    popup.style.top=Math.max(8,Math.round((VH-h)/2))+'px';
+  }
+}
+// 顯示目前系統回報的定位權限狀態，方便確認設定是否生效
+function refreshPermDiag(){
+  const el=document.getElementById('geo-perm-state');
+  if(!el)return;
+  if(!navigator.permissions||typeof navigator.permissions.query!=='function')return;
+  try{
+    navigator.permissions.query({name:'geolocation'}).then(st=>{
+      const label={granted:'已允許',denied:'已拒絕',prompt:'未決定（會詢問）'};
+      if(el.isConnected)el.textContent='（系統回報：'+(label[st.state]||st.state)+'）';
+    }).catch(()=>{});
+  }catch(e){}
 }
 function geoDeniedHTML(){
   if(!window.isSecureContext&&location.protocol!=='file:'){
-    return '目前頁面不是 HTTPS 安全連線，瀏覽器不允許定位。<br>請以 https:// 開頭的網址開啟本頁。';
+    return '<b>目前頁面不是 HTTPS 安全連線</b>，瀏覽器不允許定位。<br>請以 https:// 開頭的網址開啟本頁。';
   }
+  const diag='<div style="margin-top:7px;color:#8a97a6;font-size:10.5px">目前模式：'+(isStandalone()?'主畫面 App':'Safari 瀏覽器')+' <span id="geo-perm-state"></span></div>';
   if(isStandalone()){
-    return '主畫面 App 的定位權限尚未開啟。<br>① 請到 iPhone「設定 → 隱私與安全性 → 定位服務」，確認「定位服務」已開啟。<br>② 在同一頁清單找到「MAP」（或「Safari 網站」）設為「使用 App 期間」。<br>③ 若清單沒有此 App：先用 Safari 開啟同一網址並按定位、選「允許」，再從主畫面圖示開啟。<br>完成後再按一次右下角定位按鈕。';
+    // iOS 把主畫面 App 視為獨立 App：Safari 的授權不會轉移，且提示方塊可能只出現在 Safari
+    return 'iOS 會把「主畫面 App」當成<b>獨立 App</b>，定位權限與 Safari <b>分開計算</b>；在 Safari 允許過，主畫面 App 仍會被拒。請依序處理：<br>'+
+      '<b>①</b> 設定 → 隱私與安全性 → 定位服務：開啟「定位服務」，把清單中的「Safari 網站」（若出現「MAP」也一併）設為「<b>使用 App 期間</b>」。<br>'+
+      '<b>②</b> 設定 → App → Safari → 位置 →「其他網站」改為「<b>允許</b>」。<br>'+
+      '<b>③</b> 從多工列把本 App 上滑完全關閉，重新開啟後再按定位鈕，於提示選「<b>允許</b>」。<br>'+
+      '<b>④</b> 若一直沒跳提示：長按主畫面圖示刪除 App → 用 Safari 開啟本頁 → 分享 → 加入主畫面 → 開啟新 App 後<b>直接按定位</b>。'+diag;
   }
-  return '定位權限被拒絕。<br>請在瀏覽器的網站設定中允許此網站使用「位置」，或到裝置的定位服務設定開啟，再按一次定位按鈕。';
+  return '定位權限被拒絕。<br>請在瀏覽器的網站設定中允許此網站使用「位置」，或到裝置的定位服務設定開啟，再按一次定位按鈕。'+diag;
+}
+function geoGuideHTML(body){
+  const btn=(id,label,primary)=>'<button type="button" id="'+id+'" style="flex:1;padding:7px 0;border:none;border-radius:9px;font-size:12px;font-weight:600;font-family:inherit;cursor:pointer;'+(primary?'background:#185fa5;color:#fff':'background:rgba(24,95,165,.12);color:#185fa5')+'">'+label+'</button>';
+  const content=body||geoDeniedHTML();
+  return geoMsgHTML('無法定位',content+'<div style="display:flex;gap:8px;margin-top:9px">'+btn('geo-retry','重試定位',true)+(isStandalone()?btn('geo-safari','用 Safari 開啟',false):'')+'</div>',true);
+}
+function bindGeoGuide(){
+  const r=$('#geo-retry');
+  if(r)r.onclick=e=>{e.stopPropagation();geoWatchFails=0;clearGeoRetry();requestLocation(true);};
+  const s=$('#geo-safari');
+  if(s)s.onclick=e=>{e.stopPropagation();try{const w=window.open(location.href,'_blank');if(!w)location.reload();}catch(err){location.reload();}};
+  refreshPermDiag();
 }
 function geoFailHTML(code){
   if(code===3)return '定位逾時，暫時取不到位置。<br>請確認裝置的定位服務（Wi‑Fi／行動網路）已開啟，移到空曠處或稍後再按一次定位按鈕。';
@@ -982,8 +1021,10 @@ function onGeoFix(pos,first){
     }
   }else drawGeoDot();
   if(popupKind==='geo'){   // 只更新定位框，絕不覆蓋學校資訊框
-    popup.innerHTML=geoPopupHTML();placeGeoPopup();
-    $('#pclose').onclick=()=>{popupKind=null;popup.style.display='none';};
+    popup.innerHTML=geoPopupHTML();
+    popup.style.maxWidth='';popup.style.maxHeight='';popup.style.overflowY='';
+    placeGeoPopup();
+    $('#pclose').onclick=e=>{e.stopPropagation();popupKind=null;popup.style.display='none';};
   }
 }
 // 權限狀態變更（使用者到設定開啟後回到 App）→ 自動重新定位
@@ -994,6 +1035,7 @@ function watchGeoPermission(){
   try{
     navigator.permissions.query({name:'geolocation'}).then(st=>{
       const onChange=()=>{
+        refreshPermDiag();
         if(st.state==='granted'&&geoWanted&&!geoPos&&!geoBusy){clearGeoRetry();requestLocation(false);}
       };
       if(typeof st.addEventListener==='function')st.addEventListener('change',onChange);
@@ -1027,22 +1069,30 @@ function requestLocation(userInitiated){
       if(!settle())return;
       const code=err&&err.code;
       if(code===1){
-        // iOS 主畫面 App 首次常先回 denied 才跳權限提示：稍等再試一次
-        if(tries<2){geoRetryTimer=setTimeout(attempt,900);return;}
+        // iOS 主畫面 App 首次常先回 denied 才跳權限提示：稍等再多試幾次
+        if(tries<(isStandalone()?4:2)){geoRetryTimer=setTimeout(attempt,1100);return;}
         geoBusy=false;setGeoLoading(false);setConsent('denied');
-        showGeoPopup(geoMsgHTML('無法定位',geoDeniedHTML(),true));
+        showGeoPopup(geoGuideHTML());
         watchGeoPermission();
         return;
       }
       // 逾時／暫無位置：改用 Wi‑Fi／基地台定位再試
-      if(tries<3){geoRetryTimer=setTimeout(attempt,700);return;}
+      if(isStandalone()){
+        // 主畫面 App 的 getPosition 可能永遠不回呼：短時間內改一次低精度即可，別讓使用者等一分鐘
+        if(tries<2){geoRetryTimer=setTimeout(attempt,700);return;}
+      }else if(tries<3){geoRetryTimer=setTimeout(attempt,700);return;}
       geoBusy=false;setGeoLoading(false);
-      showGeoPopup(geoMsgHTML('無法定位',geoFailHTML(code),true));
+      if(isStandalone()){
+        // 主畫面 App 的定位提示可能完全沒出現（iOS 已知行為）：連同設定步驟一起顯示
+        showGeoPopup(geoGuideHTML(geoFailHTML(code)+'<br><br>'+geoDeniedHTML()));
+        watchGeoPermission();
+      }else showGeoPopup(geoMsgHTML('無法定位',geoFailHTML(code),true));
     };
     const opts=tries===1?{enableHighAccuracy:true,timeout:20000,maximumAge:0}:{enableHighAccuracy:false,timeout:20000,maximumAge:60000};
     try{navigator.geolocation.getCurrentPosition(ok,fail,opts);}catch(e){fail({code:2});}
-    // 保險：部分環境（主畫面 App）完全不回呼 → 逾時後自行重試
-    geoRetryTimer=setTimeout(()=>{if(!done)fail({code:3});},opts.timeout+4000);
+    // 保險：部分環境（主畫面 App）完全不回呼 → 約 12 秒就判定，避免一直卡在「正在取得位置」
+    const watchdog=isStandalone()?12000:opts.timeout+4000;
+    geoRetryTimer=setTimeout(()=>{if(!done)fail({code:3});},watchdog);
   };
   attempt();
 }
