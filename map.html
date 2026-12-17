@@ -222,7 +222,12 @@
 </style>
 <!-- Google Analytics（合法位置：在 head 內最末，CSS 之後） -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-EZTW98Q8GK"></script>
-
+<script>
+window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());
+gtag('config', 'G-EZTW98Q8GK');
+</script>
 </head>
 <body class="mode-map">
 <button id="menu-btn" aria-label="開啟選單" aria-expanded="false"><span></span><span></span><span></span></button>
@@ -797,7 +802,7 @@ function onGeoFix(pos,first){
   if(getConsent()!=='granted')setConsent('granted');
   if(geoFollow&&(first||moved>0.3)){
     view.cx=np[0];view.cy=np[1];
-    if(first){view.z=Math.max(view.z,14);relayout();}
+    if(first){view.z=zForMeters(50);relayout();}
     else{
       // 導航跟隨用輕量 transform，不重建圖磚；偏離過遠才重新錨定
       const r=res(view.z);
@@ -832,19 +837,14 @@ $('#geo-btn').onclick=()=>{
   document.querySelectorAll('.row').forEach(el=>el.classList.remove('active'));
   if(!geoPos)startWatch();
   else{
-    view.cx=geoPos[0];view.cy=geoPos[1];view.z=Math.max(view.z,14);geoFollow=true;relayout();
+    view.cx=geoPos[0];view.cy=geoPos[1];view.z=zForMeters(50);geoFollow=true;relayout();
     popup.innerHTML=geoPopupHTML();popup.style.display='block';placeGeoPopup();
     $('#pclose').onclick=()=>{popupKind=null;popup.style.display='none';};
     startWatch();
   }
 };
-// 手機第一次進入詢問定位；同意後記住，之後直接實時定位、不再詢問
-(function bootGeo(){
-  if(!navigator.geolocation||!isMobile())return;
-  const c=getConsent();
-  if(c==='granted'||c===null){geoFollow=true;startWatch();}  // null=首次觸發瀏覽器詢問
-  // denied：尊重先前拒絕，不主動詢問；使用者可按定位鈕再試
-})();
+// 進入頁面不自動定位：保持預設「顯示全部」視野（1.4 km，澳門半島與氹仔置中），只有按下定位鈕才定位
+// （原本 bootGeo 會自動 watchPosition 並把視野移到定位點，已移除）
 // ── 互動：滑鼠拖曳／滾輪縮放（以游標為中心）、手機單指拖曳／雙指 pinch ──
 function screenToWorld(px,py){const W=VW,H=VH,r=res(view.z);
   const [wcx,wcy]=world(view.cx,view.cy,view.z);const x0=wcx-W/2,y0=wcy-H/2;
