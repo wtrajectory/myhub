@@ -4,11 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>MAP</title>
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="MAP">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="theme-color" content="#eef2f6">
 <style>
   :root{--line:#e3e9f0;--ink:#1f2d3d;--sub:#6b7c8f;--school:#185fa5;--nursery:#b26a0d;--special:#993556;--accent:#0a7d55}
   *{box-sizing:border-box}
@@ -877,7 +872,7 @@ $('#reset').onclick=()=>{
   $('#q').value='';$('#district').value='';$('#eff').value='';
   typeFilter='';
   activeId=null;popupKind=null;popup.style.display='none';
-  geoWanted=false;geoBusy=false;clearGeoRetry();stopWatch();setGeoLoading(false);
+  if(geoWatchId!==null&&navigator.geolocation.clearWatch){navigator.geolocation.clearWatch(geoWatchId);geoWatchId=null;}
   geoPos=null;geoFollow=false;$('#geo-dot').style.display='none';
   renderList();fitAll();
 };
@@ -890,38 +885,16 @@ function toggleType(t){
 $('#cnt-school').onclick=()=>toggleType('school');
 $('#cnt-nursery').onclick=()=>toggleType('nursery');
 // ── 定位：藍點錨定真實地理座標，watchPosition 導航式實時跟隨 ──
-// 手機（含 iOS Safari「加入主畫面」的網頁 App）定位相容處理：
-// 1) 先用 getCurrentPosition 取第一次定位（在主畫面 App 內才會正確觸發權限提示），成功後才開 watchPosition 實時跟隨
-// 2) 任何錯誤都會清除 watch 並重設狀態，之後可再按定位鈕重試
-// 3) 權限被拒先自動重試一次（iOS 主畫面 App 首次常先回 denied 再跳提示），仍失敗才顯示設定指引
-// 4) 高精度逾時／失敗自動改用 Wi‑Fi／基地台定位重試；App 切回前景時自動恢復監聽
 let geoPos=null;        // MacauProj [x,y] — 真實地理位置，不隨地圖平移改變
 let geoLL=null;         // [lat,lng]
 let geoAcc=0;
 let geoWatchId=null;
 let geoFollow=false;    // 導航跟隨：真人移動時地圖中心跟著藍點；手動操作地圖時自動暫停
 let popupKind=null;     // 目前資訊框種類：'school'｜'geo'｜null（避免定位回傳覆蓋學校框）
-let geoBusy=false;      // 正在向系統請求定位
-let geoWanted=false;    // 使用者按過定位鈕（切回前景／權限變更時自動恢復）
-let geoRetryTimer=0;
-let geoWatchFails=0;
-let geoPermWatching=false;
 const GEO_FLAG='macau_geo_consent_v1';
 function isMobile(){return matchMedia('(max-width:760px),(hover:none)').matches;}
-function isStandalone(){
-  try{return navigator.standalone===true||matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: minimal-ui)').matches;}catch(e){return false;}
-}
-function geoSupported(){return !!(navigator.geolocation&&typeof navigator.geolocation.getCurrentPosition==='function');}
 function getConsent(){try{return localStorage.getItem(GEO_FLAG);}catch(e){return null;}}
 function setConsent(v){try{localStorage.setItem(GEO_FLAG,v);}catch(e){}}
-function setGeoLoading(on){const b=$('#geo-btn');if(b)b.classList.toggle('loading',!!on);}
-function clearGeoRetry(){if(geoRetryTimer){clearTimeout(geoRetryTimer);geoRetryTimer=0;}}
-function stopWatch(){
-  if(geoWatchId!==null){
-    try{if(navigator.geolocation&&navigator.geolocation.clearWatch)navigator.geolocation.clearWatch(geoWatchId);}catch(e){}
-    geoWatchId=null;
-  }
-}
 function drawGeoDot(){
   const el=$('#geo-dot');
   if(typeof geoPos==='undefined'||!geoPos){el.style.display='none';return;}
@@ -931,77 +904,13 @@ function drawGeoDot(){
 }
 function geoPopupHTML(){
   return '<span class="pclose" id="pclose">×</span><div class="ptitle">我目前的位置</div>'+
-    (geoLL?'<div>經緯度：'+geoLL[0].toFixed(5)+', '+geoLL[1].toFixed(5)+'</div>':'')+
+    '<div>經緯度：'+geoLL[0].toFixed(5)+', '+geoLL[1].toFixed(5)+'</div>'+
     '<div style="color:#6b7c8f;font-size:11px">誤差約 ±'+Math.round(geoAcc)+' m · 實時定位中</div>';
 }
-function geoMsgHTML(title,html,isErr){
-  return '<span class="pclose" id="pclose">×</span><div class="ptitle">'+title+'</div>'+
-    '<div style="font-size:11.5px;line-height:1.65;color:'+(isErr?'#8a3b3b':'#4a5a6b')+'">'+html+'</div>';
-}
 function placeGeoPopup(){
-  if(!geoPos)return;
   const [px,py]=screenOf(geoPos[0],geoPos[1]);
   popup.style.left=Math.min(Math.max(8,px+16),VW-290)+'px';
   popup.style.top=Math.min(Math.max(8,py-70),VH-140)+'px';
-}
-function showGeoPopup(html){
-  popupKind='geo';
-  const guide=/id="geo-retry"/.test(html);
-  popup.innerHTML=html;popup.style.display='block';
-  popup.style.maxWidth=guide?'min(340px,calc(100vw - 24px))':'';
-  popup.style.maxHeight=guide?'72vh':'';
-  popup.style.overflowY=guide?'auto':'';
-  const c=$('#pclose');if(c)c.onclick=e=>{e.stopPropagation();popupKind=null;popup.style.display='none';};
-  if(guide)bindGeoGuide();
-  if(geoPos)placeGeoPopup();
-  else{
-    const w=popup.offsetWidth,h=popup.offsetHeight;
-    popup.style.left=Math.max(8,Math.round((VW-w)/2))+'px';
-    popup.style.top=Math.max(8,Math.round((VH-h)/2))+'px';
-  }
-}
-// 顯示目前系統回報的定位權限狀態，方便確認設定是否生效
-function refreshPermDiag(){
-  const el=document.getElementById('geo-perm-state');
-  if(!el)return;
-  if(!navigator.permissions||typeof navigator.permissions.query!=='function')return;
-  try{
-    navigator.permissions.query({name:'geolocation'}).then(st=>{
-      const label={granted:'已允許',denied:'已拒絕',prompt:'未決定（會詢問）'};
-      if(el.isConnected)el.textContent='（系統回報：'+(label[st.state]||st.state)+'）';
-    }).catch(()=>{});
-  }catch(e){}
-}
-function geoDeniedHTML(){
-  if(!window.isSecureContext&&location.protocol!=='file:'){
-    return '<b>目前頁面不是 HTTPS 安全連線</b>，瀏覽器不允許定位。<br>請以 https:// 開頭的網址開啟本頁。';
-  }
-  const diag='<div style="margin-top:7px;color:#8a97a6;font-size:10.5px">目前模式：'+(isStandalone()?'主畫面 App':'Safari 瀏覽器')+' <span id="geo-perm-state"></span></div>';
-  if(isStandalone()){
-    // iOS 把主畫面 App 視為獨立 App：Safari 的授權不會轉移，且提示方塊可能只出現在 Safari
-    return 'iOS 會把「主畫面 App」當成<b>獨立 App</b>，定位權限與 Safari <b>分開計算</b>；在 Safari 允許過，主畫面 App 仍會被拒。請依序處理：<br>'+
-      '<b>①</b> 設定 → 隱私與安全性 → 定位服務：開啟「定位服務」，把清單中的「Safari 網站」（若出現「MAP」也一併）設為「<b>使用 App 期間</b>」。<br>'+
-      '<b>②</b> 設定 → App → Safari → 位置 →「其他網站」改為「<b>允許</b>」。<br>'+
-      '<b>③</b> 從多工列把本 App 上滑完全關閉，重新開啟後再按定位鈕，於提示選「<b>允許</b>」。<br>'+
-      '<b>④</b> 若一直沒跳提示：長按主畫面圖示刪除 App → 用 Safari 開啟本頁 → 分享 → 加入主畫面 → 開啟新 App 後<b>直接按定位</b>。'+diag;
-  }
-  return '定位權限被拒絕。<br>請在瀏覽器的網站設定中允許此網站使用「位置」，或到裝置的定位服務設定開啟，再按一次定位按鈕。'+diag;
-}
-function geoGuideHTML(body){
-  const btn=(id,label,primary)=>'<button type="button" id="'+id+'" style="flex:1;padding:7px 0;border:none;border-radius:9px;font-size:12px;font-weight:600;font-family:inherit;cursor:pointer;'+(primary?'background:#185fa5;color:#fff':'background:rgba(24,95,165,.12);color:#185fa5')+'">'+label+'</button>';
-  const content=body||geoDeniedHTML();
-  return geoMsgHTML('無法定位',content+'<div style="display:flex;gap:8px;margin-top:9px">'+btn('geo-retry','重試定位',true)+(isStandalone()?btn('geo-safari','用 Safari 開啟',false):'')+'</div>',true);
-}
-function bindGeoGuide(){
-  const r=$('#geo-retry');
-  if(r)r.onclick=e=>{e.stopPropagation();geoWatchFails=0;clearGeoRetry();requestLocation(true);};
-  const s=$('#geo-safari');
-  if(s)s.onclick=e=>{e.stopPropagation();try{const w=window.open(location.href,'_blank');if(!w)location.reload();}catch(err){location.reload();}};
-  refreshPermDiag();
-}
-function geoFailHTML(code){
-  if(code===3)return '定位逾時，暫時取不到位置。<br>請確認裝置的定位服務（Wi‑Fi／行動網路）已開啟，移到空曠處或稍後再按一次定位按鈕。';
-  return '目前無法取得位置資訊。<br>請確認裝置的定位服務已開啟、有網絡連線，稍後再按一次定位按鈕。';
 }
 function onGeoFix(pos,first){
   geoLL=[pos.coords.latitude,pos.coords.longitude];
@@ -1021,132 +930,40 @@ function onGeoFix(pos,first){
     }
   }else drawGeoDot();
   if(popupKind==='geo'){   // 只更新定位框，絕不覆蓋學校資訊框
-    popup.innerHTML=geoPopupHTML();
-    popup.style.maxWidth='';popup.style.maxHeight='';popup.style.overflowY='';
-    placeGeoPopup();
-    $('#pclose').onclick=e=>{e.stopPropagation();popupKind=null;popup.style.display='none';};
+    popup.innerHTML=geoPopupHTML();placeGeoPopup();
+    $('#pclose').onclick=()=>{popupKind=null;popup.style.display='none';};
   }
-}
-// 權限狀態變更（使用者到設定開啟後回到 App）→ 自動重新定位
-function watchGeoPermission(){
-  if(geoPermWatching)return;
-  if(!navigator.permissions||typeof navigator.permissions.query!=='function')return;
-  geoPermWatching=true;
-  try{
-    navigator.permissions.query({name:'geolocation'}).then(st=>{
-      const onChange=()=>{
-        refreshPermDiag();
-        if(st.state==='granted'&&geoWanted&&!geoPos&&!geoBusy){clearGeoRetry();requestLocation(false);}
-      };
-      if(typeof st.addEventListener==='function')st.addEventListener('change',onChange);
-      else st.onchange=onChange;
-    }).catch(()=>{});
-  }catch(e){}
-}
-// 取得第一次定位：先 getCurrentPosition（在主畫面 App 內才會正確觸發權限提示），成功後才開 watchPosition
-function requestLocation(userInitiated){
-  if(!geoSupported()){
-    showGeoPopup(geoMsgHTML('無法定位','此瀏覽器不支援定位，或目前頁面不是 HTTPS 安全連線。<br>請以 https:// 網址開啟本頁，並允許使用位置。',true));
-    return;
-  }
-  if(geoBusy)return;
-  clearGeoRetry();
-  geoBusy=true;geoWanted=true;setGeoLoading(true);
-  if(userInitiated&&!geoPos)showGeoPopup(geoMsgHTML('正在取得位置…','請在跳出的提示選擇「允許」使用你的位置。',false));
-  let tries=0;
-  const attempt=()=>{
-    tries++;
-    let done=false;
-    const settle=()=>{if(done)return false;done=true;return true;};
-    const ok=pos=>{
-      if(!settle())return;
-      clearGeoRetry();
-      geoBusy=false;setGeoLoading(false);
-      onGeoFix(pos,!geoPos);
-      startWatch();
-    };
-    const fail=err=>{
-      if(!settle())return;
-      const code=err&&err.code;
-      if(code===1){
-        // iOS 主畫面 App 首次常先回 denied 才跳權限提示：稍等再多試幾次
-        if(tries<(isStandalone()?4:2)){geoRetryTimer=setTimeout(attempt,1100);return;}
-        geoBusy=false;setGeoLoading(false);setConsent('denied');
-        showGeoPopup(geoGuideHTML());
-        watchGeoPermission();
-        return;
-      }
-      // 逾時／暫無位置：改用 Wi‑Fi／基地台定位再試
-      if(isStandalone()){
-        // 主畫面 App 的 getPosition 可能永遠不回呼：短時間內改一次低精度即可，別讓使用者等一分鐘
-        if(tries<2){geoRetryTimer=setTimeout(attempt,700);return;}
-      }else if(tries<3){geoRetryTimer=setTimeout(attempt,700);return;}
-      geoBusy=false;setGeoLoading(false);
-      if(isStandalone()){
-        // 主畫面 App 的定位提示可能完全沒出現（iOS 已知行為）：連同設定步驟一起顯示
-        showGeoPopup(geoGuideHTML(geoFailHTML(code)+'<br><br>'+geoDeniedHTML()));
-        watchGeoPermission();
-      }else showGeoPopup(geoMsgHTML('無法定位',geoFailHTML(code),true));
-    };
-    const opts=tries===1?{enableHighAccuracy:true,timeout:20000,maximumAge:0}:{enableHighAccuracy:false,timeout:20000,maximumAge:60000};
-    try{navigator.geolocation.getCurrentPosition(ok,fail,opts);}catch(e){fail({code:2});}
-    // 保險：部分環境（主畫面 App）完全不回呼 → 約 12 秒就判定，避免一直卡在「正在取得位置」
-    const watchdog=isStandalone()?12000:opts.timeout+4000;
-    geoRetryTimer=setTimeout(()=>{if(!done)fail({code:3});},watchdog);
-  };
-  attempt();
 }
 function startWatch(){
-  if(!geoSupported()||!geoWanted||geoWatchId!==null)return;
-  try{
-    geoWatchId=navigator.geolocation.watchPosition(
-      pos=>{geoWatchFails=0;setGeoLoading(false);onGeoFix(pos,!geoPos);},
-      err=>{
-        // 任何錯誤都先清掉 watch，之後才能重新啟動（iOS 主畫面 App 常見）
-        stopWatch();setGeoLoading(false);
-        if(err&&err.code===1)setConsent('denied');
-        if(!geoWanted)return;
-        geoWatchFails++;
-        if(geoWatchFails>=3)return;          // 連續失敗 3 次就停止自動重試，等使用者再按定位鈕
-        clearGeoRetry();
-        // 交給 requestLocation 統一處理重試與提示（含權限被拒時的設定指引）
-        geoRetryTimer=setTimeout(()=>{if(geoWanted&&!geoBusy)requestLocation(false);},err&&err.code===1?1200:4000);
-      },
-      {enableHighAccuracy:true,timeout:20000,maximumAge:5000}
-    );
-  }catch(e){geoWatchId=null;}
+  if(!navigator.geolocation){alert('此瀏覽器不支援定位功能');return;}
+  if(geoWatchId!==null)return;
+  const btn=$('#geo-btn');btn.classList.add('loading');
+  let first=true;
+  geoWatchId=navigator.geolocation.watchPosition(
+    pos=>{btn.classList.remove('loading');onGeoFix(pos,first);first=false;},
+    err=>{
+      btn.classList.remove('loading');
+      if(err.code===1)setConsent('denied');
+      const msg={1:'定位權限被拒絕，請在瀏覽器設定允許位置存取',2:'無法取得位置資訊',3:'定位逾時'}[err.code]||'定位失敗';
+      if(err.code!==1)alert(msg);
+    },
+    {enableHighAccuracy:true,timeout:15000,maximumAge:0}
+  );
 }
 $('#geo-btn').onclick=()=>{
-  if(!geoSupported()){
-    showGeoPopup(geoMsgHTML('無法定位','此瀏覽器不支援定位，或目前頁面不是 HTTPS 安全連線。<br>請以 https:// 網址開啟本頁，並允許使用位置。',true));
-    return;
-  }
-  activeId=null;popupKind='geo';geoFollow=true;geoWanted=true;geoWatchFails=0;
+  if(!navigator.geolocation){alert('此瀏覽器不支援定位功能');return;}
+  activeId=null;popup.style.display='none';popupKind='geo';geoFollow=true;
   document.querySelectorAll('.row').forEach(el=>el.classList.remove('active'));
-  if(geoPos&&!geoBusy){
-    clearGeoRetry();
-    view.cx=geoPos[0];view.cy=geoPos[1];view.z=zForMeters(50);relayout();
-    showGeoPopup(geoPopupHTML());placeGeoPopup();
-    if(geoWatchId===null)startWatch();
-  }else if(!geoBusy){
-    requestLocation(true);
+  if(!geoPos)startWatch();
+  else{
+    view.cx=geoPos[0];view.cy=geoPos[1];view.z=zForMeters(50);geoFollow=true;relayout();
+    popup.innerHTML=geoPopupHTML();popup.style.display='block';placeGeoPopup();
+    $('#pclose').onclick=()=>{popupKind=null;popup.style.display='none';};
+    startWatch();
   }
 };
-// App 由背景切回前景（主畫面 App 常見）：恢復定位監聽
-document.addEventListener('visibilitychange',()=>{
-  if(document.visibilityState!=='visible'||!geoWanted||geoBusy)return;
-  if(geoPos){if(geoWatchId===null){geoWatchFails=0;startWatch();}}
-  else if(geoFollow&&popupKind==='geo'){clearGeoRetry();requestLocation(false);}
-});
-window.addEventListener('pageshow',e=>{
-  if(!e.persisted||!geoWanted||geoBusy)return;
-  if(geoPos){if(geoWatchId===null){geoWatchFails=0;startWatch();}}
-  else if(geoFollow&&popupKind==='geo'){clearGeoRetry();requestLocation(false);}
-});
-window.addEventListener('online',()=>{
-  if(geoWanted&&!geoBusy&&!geoPos&&geoFollow)requestLocation(false);
-});
 // 進入頁面不自動定位：保持預設「顯示全部」視野（1.4 km，澳門半島與氹仔置中），只有按下定位鈕才定位
+// （原本 bootGeo 會自動 watchPosition 並把視野移到定位點，已移除）
 // ── 互動：滑鼠拖曳／滾輪縮放（以游標為中心）、手機單指拖曳／雙指 pinch ──
 function screenToWorld(px,py){const W=VW,H=VH,r=res(view.z);
   const [wcx,wcy]=world(view.cx,view.cy,view.z);const x0=wcx-W/2,y0=wcy-H/2;
