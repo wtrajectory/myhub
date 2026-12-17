@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>School Map</title>
+<style>
+  :root{--line:#e3e9f0;--ink:#1f2d3d;--sub:#6b7c8f;--school:#185fa5;--nursery:#b26a0d;--special:#993556;--accent:#0a7d55}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font-family:-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;color:var(--ink);overflow:hidden;-webkit-text-size-adjust:100%;overscroll-behavior:none}
+  #app{position:relative;height:100vh;width:100vw;overflow:hidden}
+  /* 左側操作區：懸浮玻璃面板（iPhone 風格毛玻璃） */
+  #side{position:absolute;top:12px;left:12px;bottom:12px;width:348px;display:flex;flex-direction:column;z-index:20;
+    background:rgba(255,255,255,.58);
+    -webkit-backdrop-filter:blur(28px) saturate(180%);
+    backdrop-filter:blur(28px) saturate(180%);
+    border:1px solid rgba(255,255,255,.6);
+    border-radius:22px;
+    box-shadow:0 20px 60px rgba(12,28,48,.24),0 2px 10px rgba(12,28,48,.10),inset 0 1px 0 rgba(255,255,255,.75)}
+  /* Map 模式：面板只框住有內容的地方（分頁 + 搜索框），下方保持透明 */
+  body.mode-map #side{bottom:auto;height:auto;max-height:calc(100vh - 24px)}
+  /* Map / School 模式切換：iOS 分段控件 */
+  #mode-tabs{display:grid;grid-template-columns:1fr 1fr;gap:2px;margin:12px 12px 0;padding:3px;border-radius:13px;background:rgba(118,132,150,.17);box-shadow:inset 0 1px 2px rgba(12,28,48,.08)}
+  #mode-tabs button{padding:8px 0;font-size:12.5px;font-weight:600;letter-spacing:.2px;border:none;border-radius:10px;background:transparent;color:#3d4b5c;cursor:pointer;font-family:inherit;transition:background-color .22s ease,color .22s ease,box-shadow .22s ease}
+  #mode-tabs button:hover{color:#12202f}
+  #mode-tabs button.active{background:rgba(255,255,255,.95);color:#0b1622;font-weight:700;box-shadow:0 1px 3px rgba(12,28,48,.18),0 0 0 .5px rgba(12,28,48,.05)}
+  #map-search{display:none;padding:12px;position:relative}
+  body.mode-map #map-search{display:block}
+  #place-q{width:100%;font-size:13px;padding:10px 12px 10px 34px;border:none;border-radius:12px;color:var(--ink);font-family:inherit;outline:none;
+    background:rgba(255,255,255,.72) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236b7c8f' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='7'/%3E%3Cpath d='M16 16l5 5'/%3E%3C/svg%3E") no-repeat 12px center;
+    background-size:14px 14px;
+    box-shadow:inset 0 0 0 1px rgba(12,28,48,.07),0 1px 2px rgba(12,28,48,.05);
+    transition:background-color .18s,box-shadow .18s}
+  #place-q::placeholder{color:#7c8b9d}
+  #place-q:focus{background-color:rgba(255,255,255,.96);box-shadow:inset 0 0 0 1.5px rgba(24,95,165,.55),0 0 0 4px rgba(24,95,165,.13)}
+  #place-results{position:absolute;left:12px;right:12px;top:calc(100% - 6px);z-index:80;padding:5px;display:none;max-height:50vh;overflow-y:auto;
+    background:rgba(255,255,255,.82);
+    -webkit-backdrop-filter:blur(24px) saturate(180%);
+    backdrop-filter:blur(24px) saturate(180%);
+    border:1px solid rgba(255,255,255,.65);border-radius:16px;
+    box-shadow:0 18px 44px rgba(12,28,48,.24),0 2px 8px rgba(12,28,48,.10)}
+  #place-results.open{display:block}
+  #place-results .pr{padding:9px 11px;cursor:pointer;border-radius:10px;font-size:12.5px;line-height:1.4}
+  #place-results .pr:hover{background:rgba(24,95,165,.10)}
+  #place-results .pr .pr-n{font-weight:600;color:#1f2d3d}
+  #place-results .pr .pr-a{color:#6b7c8f;font-size:10.5px;margin-top:2px}
+  #list::-webkit-scrollbar,#place-results::-webkit-scrollbar{width:6px}
+  #list::-webkit-scrollbar-thumb,#place-results::-webkit-scrollbar-thumb{background:rgba(12,28,48,.18);border-radius:3px}
+  #list::-webkit-scrollbar-track,#place-results::-webkit-scrollbar-track{background:transparent}
+  #search-pin{position:absolute;left:0;top:0;display:none;z-index:54;width:20px;height:26px;transform:translate3d(-9999px,-9999px,0);pointer-events:none;filter:drop-shadow(0 1px 2px rgba(0,0,0,.3))}
+  #search-pin svg{display:block}
+  /* Map 模式：左側只保留模式切換與地點搜索框，地圖隱藏學校標記 */
+  body.mode-map #side header,
+  body.mode-map #side .filters,
+  body.mode-map #side .legend,
+  body.mode-map #side #list{display:none}
+  body.mode-map #pins{display:none}
+  #side header{padding:14px 16px 10px;border-bottom:1px solid rgba(12,28,48,.07);position:relative}
+  #side h1{font-size:15px;margin:0 0 4px;font-weight:700}
+  .sub{font-size:11px;color:var(--sub);line-height:1.5}
+  .stats{display:flex;gap:6px;margin-top:9px;flex-wrap:wrap;align-items:center}
+  .pill{font-size:11px;padding:3px 9px;border-radius:10px;background:#eef4fb;color:#185fa5}
+  .pill.n{background:#fbf3e7;color:#b26a0d}
+  .pill.x{background:#fbeaf0;color:#993556}
+  .pill.total{background:#e8f5ee;color:#0a7d55}
+  .pill.count{background:#eef4fb;color:#185fa5;font-weight:700}
+  .btn-news{font-size:11px;padding:3px 10px;border:1px solid #185fa5;border-radius:10px;background:#fff;color:#185fa5;font-weight:700;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:3px}
+  .btn-news:hover{background:#eef4fb}
+  .btn-news[aria-expanded="true"]{background:#185fa5;color:#fff}
+  #news-panel{position:absolute;left:12px;right:12px;top:100%;z-index:70;padding:6px;display:none;max-height:60vh;overflow-y:auto;
+    background:rgba(255,255,255,.92);
+    -webkit-backdrop-filter:blur(20px) saturate(180%);
+    backdrop-filter:blur(20px) saturate(180%);
+    border:1px solid rgba(255,255,255,.7);border-radius:16px;
+    box-shadow:0 16px 40px rgba(12,28,48,.22),0 2px 8px rgba(12,28,48,.10)}
+  #news-panel.open{display:block}
+  #news-panel .np-hd{font-size:10.5px;color:#6b7c8f;padding:5px 8px 6px;border-bottom:1px solid #eef2f6;margin-bottom:4px}
+  #news-panel a{display:block;text-decoration:none;color:#1f2d3d;font-size:11.5px;padding:7px 8px;border-radius:7px;line-height:1.4}
+  #news-panel a:hover{background:#f5f9fd}
+  #news-panel a .np-date{font-weight:700;color:#185fa5;font-size:11px}
+  #news-panel a .np-title{display:block;color:#44546a;font-size:10.5px;margin-top:2px}
+  .btn-type{cursor:pointer;font-family:inherit;border:1px solid transparent;transition:box-shadow .12s}
+  .btn-type:hover{box-shadow:0 0 0 2px rgba(24,95,165,.18)}
+  .btn-type.on{box-shadow:0 0 0 2px currentColor;font-weight:700}
+  .btn-type:disabled{opacity:.45;cursor:default}
+  .btn-reset{font-size:11px;padding:3px 10px;border:1px solid #f97316;border-radius:10px;background:#f97316;color:#fff;font-weight:700;cursor:pointer;font-family:inherit;box-shadow:0 1px 4px rgba(249,115,22,.35);white-space:nowrap}
+  .btn-reset .cnt-all{font-weight:600;opacity:.92}
+  .btn-reset:hover{background:#ea580c;border-color:#ea580c;box-shadow:0 2px 8px rgba(249,115,22,.5)}
+  .btn-reset:active{background:#c2410c;border-color:#c2410c}
+  /* 定位按鈕：右下角圓形玻璃按鈕 */
+  #geo-btn{position:absolute;right:14px;bottom:32px;z-index:30;width:46px;height:46px;display:flex;align-items:center;justify-content:center;padding:0;border:1px solid rgba(255,255,255,.65);border-radius:50%;cursor:pointer;color:#185fa5;
+    background:rgba(255,255,255,.68);
+    -webkit-backdrop-filter:blur(22px) saturate(180%);
+    backdrop-filter:blur(22px) saturate(180%);
+    box-shadow:0 8px 24px rgba(12,28,48,.22),0 1px 3px rgba(12,28,48,.10);
+    transition:transform .15s ease,background-color .15s ease}
+  #geo-btn svg{display:block}
+  #geo-btn:hover{background:rgba(255,255,255,.86)}
+  #geo-btn:active{transform:scale(.93)}
+  #geo-btn.loading{color:#9aa7b5;cursor:wait}
+  #geo-btn.loading svg{animation:geoPulse 1s ease-in-out infinite}
+  @keyframes geoPulse{0%,100%{opacity:.35}50%{opacity:1}}
+  /* 縮放拉軸：置中下方，容器全透明，只顯示拉軸與滑塊 */
+  #zoombar{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);z-index:30;width:clamp(160px,calc(100vw - 860px),290px);display:flex;align-items:center;gap:8px;background:transparent;border:none;box-shadow:none;padding:0}
+  #zoom-slider{-webkit-appearance:none;appearance:none;flex:1;min-width:0;width:100%;height:30px;margin:0;background:transparent;cursor:pointer;outline:none;touch-action:manipulation}
+  #zoom-slider::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:rgba(255,255,255,.85);box-shadow:0 1px 4px rgba(12,28,48,.4),inset 0 0 0 1px rgba(12,28,48,.08)}
+  #zoom-slider::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:20px;height:20px;margin-top:-8px;border:none;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(12,28,48,.42),0 0 0 1px rgba(12,28,48,.08)}
+  #zoom-slider::-moz-range-track{height:4px;border-radius:2px;background:rgba(255,255,255,.85);box-shadow:0 1px 4px rgba(12,28,48,.4)}
+  #zoom-slider::-moz-range-thumb{width:20px;height:20px;border:none;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(12,28,48,.42),0 0 0 1px rgba(12,28,48,.08)}
+  #zoom-slider:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px rgba(24,95,165,.45),0 2px 6px rgba(12,28,48,.42)}
+  /* 顯示全部：拉軸最右側的小玻璃鈕，回到預設視野（1.4 km，澳門半島＋氹仔置中） */
+  #fit-btn{flex-shrink:0;width:32px;height:32px;display:flex;align-items:center;justify-content:center;padding:0;border:1px solid rgba(255,255,255,.65);border-radius:50%;cursor:pointer;color:#185fa5;touch-action:manipulation;
+    background:rgba(255,255,255,.68);
+    -webkit-backdrop-filter:blur(18px) saturate(180%);
+    backdrop-filter:blur(18px) saturate(180%);
+    box-shadow:0 4px 14px rgba(12,28,48,.22),0 1px 2px rgba(12,28,48,.10);
+    transition:transform .15s ease,background-color .15s ease}
+  #fit-btn svg{display:block}
+  #fit-btn:hover{background:rgba(255,255,255,.88)}
+  #fit-btn:active{transform:scale(.9)}
+  #geo-dot{position:absolute;left:0;top:0;display:none;z-index:55;width:18px;height:18px;transform:translate3d(-9999px,-9999px,0);will-change:transform;pointer-events:none}
+  #geo-dot::before{content:"";position:absolute;inset:0;border-radius:50%;background:rgba(26,115,232,.25);animation:gpulse 1.8s ease-out infinite}
+  #geo-dot::after{content:"";position:absolute;left:5px;top:5px;width:8px;height:8px;border-radius:50%;background:#1a73e8;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3)}
+  @keyframes gpulse{0%{transform:scale(.6);opacity:.9}100%{transform:scale(2.6);opacity:0}}
+  .filters{padding:10px 12px;border-bottom:1px solid rgba(12,28,48,.07);display:flex;flex-direction:column;gap:8px}
+  .filters select,.filters input{width:100%;font-size:12.5px;padding:8px 10px;border:none;border-radius:10px;color:var(--ink);font-family:inherit;outline:none;
+    background:rgba(255,255,255,.72);box-shadow:inset 0 0 0 1px rgba(12,28,48,.07);transition:background-color .18s,box-shadow .18s}
+  .filters select:focus,.filters input:focus{background-color:rgba(255,255,255,.96);box-shadow:inset 0 0 0 1.5px rgba(24,95,165,.5),0 0 0 3px rgba(24,95,165,.1)}
+  .legend{display:flex;gap:12px;font-size:11px;color:var(--sub);padding:0 14px 9px;border-bottom:1px solid rgba(12,28,48,.07);flex-wrap:wrap}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:middle}
+  .dot.s{background:var(--school)}.dot.n{background:var(--nursery)}.dot.x{background:var(--special)}
+  #list{flex:1;min-height:0;overflow-y:auto;padding:8px 8px 12px;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+  #side button,#geo-btn{touch-action:manipulation}
+  .row{padding:8px 9px;border-bottom:1px solid rgba(12,28,48,.06);cursor:pointer;border-radius:10px}
+  .row:hover{background:rgba(255,255,255,.55)}
+  .row.active{background:rgba(24,95,165,.14)}
+  .rname{font-size:12.5px;font-weight:600;line-height:1.35;display:flex;align-items:center;gap:5px;justify-content:space-between}
+  .rname .site{flex-shrink:0;color:#185fa5;text-decoration:none;display:inline-flex;align-items:center;opacity:.75}
+  .rname .site:hover{opacity:1}
+  .rname .site svg{display:block}
+  .rmeta{font-size:10.5px;color:var(--sub);margin-top:3px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .badge{font-size:9px;padding:1px 6px;border-radius:8px;flex-shrink:0}
+  .badge.s{background:#ddeefb;color:var(--school)}.badge.n{background:#faeeda;color:#b26a0d}.badge.x{background:#fbeaf0;color:var(--special)}
+  /* 操作區最下方常駐資訊（底圖來源＋免責） */
+  .map-foot{padding:8px 14px 11px;border-top:1px solid rgba(12,28,48,.07);display:flex;flex-direction:column;gap:1px;font-size:10px;line-height:1.55;color:#4a5a6b;text-align:left}
+  .map-foot a{color:var(--accent);text-decoration:none}
+  .map-foot a:hover{text-decoration:underline}
+  .map-foot .ai-note{font-size:10px;color:#7a8796;line-height:1.4}
+  #map-wrap{position:absolute;inset:0;overflow:hidden;background:#eef2f6}
+  #tiles{position:absolute;inset:0;will-change:transform;transform-origin:0 0}
+  #tiles img{position:absolute;image-rendering:auto;user-select:none;-webkit-user-drag:none}
+  /* 過渡層：換層級時保留舊畫面，避免新瓦片下載期間露灰 */
+  #tiles-old{position:absolute;inset:0;will-change:transform;transform-origin:0 0;pointer-events:none}
+  #tiles-old img{position:absolute;image-rendering:auto;user-select:none;-webkit-user-drag:none}
+  /* 分區線：正片疊底，地名／路名維持在線條之上；置於圖釘之下不影響點擊 */
+  #zone-svg{position:absolute;left:0;top:0;width:100%;height:100%;z-index:5;pointer-events:none;mix-blend-mode:multiply;overflow:visible;transform-origin:0 0;will-change:transform}
+  #pins{position:absolute;inset:0;pointer-events:none;will-change:transform;transform-origin:0 0;z-index:6}
+  .pin{position:absolute;left:0;top:0;width:20px;height:26px;pointer-events:auto;cursor:pointer;filter:drop-shadow(0 1px 2px rgba(0,0,0,.3))}
+  .pin svg{display:block}
+  .pin.active{z-index:50}
+  .pin.active svg{transform:scale(1.35);transform-origin:50% 100%}
+  #popup{position:absolute;z-index:60;display:none;padding:11px 13px;min-width:190px;max-width:280px;font-size:12px;line-height:1.6;
+    background:rgba(255,255,255,.88);
+    -webkit-backdrop-filter:blur(20px) saturate(180%);
+    backdrop-filter:blur(20px) saturate(180%);
+    border:1px solid rgba(255,255,255,.65);border-radius:16px;
+    box-shadow:0 16px 40px rgba(12,28,48,.22),0 2px 8px rgba(12,28,48,.10)}
+  #popup .ptitle{font-weight:700;font-size:13px;margin-bottom:4px}
+  #popup .pclose{position:absolute;top:5px;right:8px;cursor:pointer;color:#8a97a6;font-size:14px}
+  .scale{position:absolute;left:374px;bottom:14px;z-index:30;background:rgba(255,255,255,.72);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);padding:4px 9px;border-radius:9px;font-size:10px;color:#445;box-shadow:0 2px 8px rgba(12,28,48,.12)}
+  /* 手機選單：三條線按鈕 + 抽屜遮罩 */
+  #menu-btn{display:none;position:fixed;top:12px;left:12px;z-index:95;width:42px;height:40px;padding:10px 10px;border:1px solid rgba(255,255,255,.6);border-radius:12px;background:rgba(255,255,255,.72);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);box-shadow:0 6px 20px rgba(12,28,48,.2);flex-direction:column;justify-content:space-between;cursor:pointer}
+  #menu-btn span{display:block;height:2px;border-radius:2px;background:#1f2d3d}
+  #menu-btn[aria-expanded="true"]{background:rgba(255,244,230,.9);border-color:#f97316}
+  body.side-open #menu-btn{display:none}
+  #side-overlay{display:none;position:fixed;inset:0;z-index:80;background:rgba(12,28,48,.35);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+  #side-overlay.open{display:block}
+  @media(max-width:760px),(hover:none){
+    #app{display:block;height:100vh;width:100vw}
+    #map-wrap{position:absolute;inset:0;width:100vw;height:100vh}
+    #side{position:fixed;top:12px;left:12px;bottom:12px;width:min(348px,86vw);height:auto;transform:translate3d(calc(-100% - 24px),0,0);transition:transform .3s cubic-bezier(.32,.72,0,1);z-index:90;will-change:transform;
+      -webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%)}
+    #side.open{transform:translate3d(0,0,0)}
+    #menu-btn{display:flex}
+    .scale{left:12px}
+    #geo-btn{right:12px;bottom:28px;width:48px;height:48px}
+    #zoombar{width:min(240px,62vw);bottom:16px;gap:10px}
+    #fit-btn{width:36px;height:36px}
+    #zoom-slider{height:36px}
+    #zoom-slider::-webkit-slider-thumb{width:24px;height:24px;margin-top:-10px}
+    #zoom-slider::-moz-range-thumb{width:24px;height:24px}
+  }
+</style>
+<!-- Google Analytics（合法位置：在 head 內最末，CSS 之後） -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-EZTW98Q8GK"></script>
+<script>
+window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());
+gtag('config', 'G-EZTW98Q8GK');
+</script>
+</head>
+<body>
+<button id="menu-btn" aria-label="開啟選單" aria-expanded="false"><span></span><span></span><span></span></button>
+<div id="side-overlay"></div>
+<div id="app">
+  <aside id="side">
+    <div id="mode-tabs">
+      <button id="tab-map" type="button">Map</button>
+      <button id="tab-school" type="button" class="active">School</button>
+    </div>
+    <div id="map-search">
+      <input id="place-q" type="text" placeholder="搜尋大廈／街道／地點…" autocomplete="off" aria-label="地點搜索">
+      <div id="place-results"></div>
+    </div>
+    <header>
+      <h1>澳門學校及托兒所禁煙地點地圖</h1>
+      <div class="stats">
+        <button class="btn-reset" id="reset" title="還原所有篩選與視野">↺ All <span class="cnt-all" id="cnt-all">(86 間)</span></button>
+        <button class="pill btn-type" id="cnt-school" title="只顯示學校（再點一次取消）">61 學校</button>
+        <button class="pill n btn-type" id="cnt-nursery" title="只顯示托兒所（再點一次取消）">25 托兒所</button>
+        <button class="btn-news" id="news-btn" aria-expanded="false" title="查看各階段政府新聞稿">新聞稿 ▾</button>
+      </div>
+      <div id="news-panel"></div>
+    </header>
+    <div class="filters">
+      <input id="q" placeholder="搜尋名稱或地址…" aria-label="搜尋">
+      <select id="district" aria-label="區份篩選"></select>
+      <select id="eff" aria-label="生效日期篩選"></select>
+    </div>
+    <div class="legend"><span><i class="dot s"></i>學校</span><span><i class="dot n"></i>托兒所</span><span><i class="dot x"></i>特殊教育</span></div>
+    <div id="list"></div>
+    <div class="map-foot">
+      <div>底圖：<a href="https://webmap.gis.gov.mo" target="_blank" rel="noopener">澳門網上地圖</a>（地圖繪製暨地籍局／土地工務局）</div>
+      <div class="ai-note">AI 製作，僅供參考！</div>
+    </div>
+  </aside>
+  <div id="map-wrap">
+    <div id="tiles-old"></div>
+    <div id="tiles"></div>
+    <svg id="zone-svg" xmlns="http://www.w3.org/2000/svg"><g id="lines-g"></g></svg>
+    <div id="pins"></div>
+    <div id="popup"></div>
+    <div id="geo-dot" title="我目前的位置"></div>
+    <div id="search-pin" title="搜尋結果"><svg width="20" height="26" viewBox="0 0 20 26" xmlns="http://www.w3.org/2000/svg"><path d="M10 0C4.5 0 0 4.5 0 10c0 7 10 16 10 16s10-9 10-16C20 4.5 15.5 0 10 0z" fill="#185fa5" stroke="#fff" stroke-width="1.6"/><circle cx="10" cy="10" r="3.4" fill="#fff"/></svg></div>
+    <div class="scale" id="scale"></div>
+  </div>
+  <div id="zoombar"><input id="zoom-slider" type="range" min="4" max="16" step="0.01" value="4.6" aria-label="縮放" title="左右拖動縮放"><button id="fit-btn" type="button" title="顯示全部（回到預設大小）" aria-label="顯示全部"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/></svg></button></div>
+  <button id="geo-btn" title="定位我目前的位置" aria-label="定位我目前的位置"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="3.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="7.6"/><path d="M12 1.6v2.6M12 19.8v2.6M1.6 12h2.6M19.8 12h2.6"/></svg></button>
+</div>
+<script id="saved-lines" type="application/json">{"v":1,"updatedAt":1797494644422,"lines":{"red":[[20389.69,18777.89],[20419.5,18556.05],[20420.78,18535.1],[20430.15,18439.4],[20434.58,18396.53],[20433.95,18376.46],[20431.63,18361.04],[20426.35,18355.34,2,-0.73],[20424.23,18354.71],[20416.84,18356.61,2,-0.86],[20411.56,18362.31],[20396.99,18387.66],[20389.81,18388.71,2,0.8],[20375.23,18381.53],[20361.96,18376.6],[20353.49,18371.94],[20350.53,18369.72],[20346.62,18359.14,2,0.91],[20347.14,18355.96],[20347.14,18353.63,2,-0.71],[20346.72,18353.32],[20342.81,18354.9,2,-0.92],[20335.4,18369.93],[20328.31,18371.73,2,0.97],[20305.87,18354.9],[20300.9,18352.79],[20298.04,18349.4,2,0.76],[20296.66,18341.15],[20292.96,18337.34,2,-1],[20266.92,18330.99],[20264.91,18326.96,2,1],[20264.59,18321.46],[20264.07,18313.31],[20261.74,18311.3,2,-1],[20246.07,18309.71],[20238.24,18308.34],[20234.75,18306.64],[20225.54,18301.78],[20178.45,18262.35],[20143.46,18232.68],[20140.36,18222.71,2,0.95],[20144.35,18205.44],[20149,18192.38],[20154.56,18174.1],[20160.98,18167.68,2,0.71],[20161.81,18166.57],[20163.77,18162.11,2,-0.4],[20164.02,18154.87],[20174.4,18091.3],[20186.07,18063],[20190.96,18054.85],[20194.95,18049.96],[20197.85,18043.62],[20216.46,17994.65],[20216.46,17987.53,2,-0.71],[20216.31,17987.38],[20216.92,17983.75,2,0.58],[20229.41,17949.76],[20224.73,17939.37,2,-0.94],[20207.06,17933.65],[20193.83,17929.42],[20154.06,17910.43],[20144.33,17911.36,2,-1],[20135.17,17919.89],[20009.49,18046.62],[20005.12,18048.28,2,0.93],[20000.75,18046.82],[19963.08,18033.3],[19957.46,18033.09,2,-1],[19943.1,18037.67],[19927.91,18042.25],[19916.68,18044.74],[19907.52,18046.2],[19895.45,18047.24],[19882.55,18046.41],[19871.31,18046.41],[19862.37,18044.33],[19855.29,18042.45],[19848.01,18039.75],[19838.02,18035.38],[19826.77,18030.67],[19817.78,18023.36],[19806.63,18011.46],[19789.06,17992.31],[19783.66,17990.08,2,-0.92],[19763.87,17994.74],[19727.94,18014.93],[19680.13,18043.18],[19594.64,18086.65],[19570.46,18099.3],[19567.5,18102.74,2,0.07],[19568.24,18108.41],[19564.54,18111.86,2,0.96],[19537.94,18120.73]],"orange":[],"yellow":[],"green":[[20121.19,20198.95],[20111.5,20157.49],[20117.56,20147.55,2,0.97],[20151.02,20141.73],[20276.62,20133.24],[20447.56,20124.76],[20463.08,20117,2,-0.45],[20466.23,20110.69],[20516.38,19941.12],[20529.56,19932.45,2,0.98],[20678.46,19914.4],[20816.25,19897.39],[20946.75,19883.51],[20974.51,19868.59,2,-0.82],[20992.91,19838.04],[21029.67,19764.18],[21042.14,19724.09],[21075.2,19611.46],[21090.71,19563.6],[21112.17,19519.02],[21114.58,19500.19,2,-0.99],[21038.83,19403.99],[20791.13,19085.36],[20777.3,19084.39,2,-0.75],[20624.24,19230.16],[20618.82,19230.81,2,0.99],[20614.6,19226.4],[20557.22,19109.6],[20555.96,19100.76,2,0.8],[20573.88,19041.58],[20574.09,19031.37,2,-0.69],[20540.39,18931.71],[20516.71,18859.22],[20517.11,18854.11,2,0.65],[20517.93,18852.68],[20518.54,18849.62,2,-0.98],[20501.8,18836.76],[20389.69,18777.89],[20313.27,18731.86],[20294.16,18720.35],[20274.6,18711.83],[20194.26,18694.57],[20145,18684.44],[20138.56,18688.12,2,-0.87],[20130.04,18729.56],[20119.22,18753.49],[20115.77,18762.24],[20113.01,18765.92],[20109.33,18775.13],[20097.36,18812.65],[20087,18851.32],[20085.85,18860.99],[20085.39,18872.04],[20085.85,18887.69],[20086.77,18898.51],[20091.14,18913.01],[20096.9,18923.6],[20097.82,18930.97],[20097.36,18939.25],[20095.05,18949.84],[20091.37,18958.13],[20086.31,18960.89,2,0.48],[20081.24,18962.27],[20078.02,18963.42],[20055.92,18984.14],[20050.86,18986.44,2,0.91],[20016.53,18991.65],[19985.63,18987.81],[19916.16,18964.83],[19912.84,18965.85,2,-0.96],[19876.69,19030.12],[19864.74,19037.07,2,0.5],[19861.26,19038.16],[19857.13,19043.81,2,-0.99],[19854.1,19053.16],[19848.67,19066.21],[19819.04,19150.48],[19809.52,19152.38,2,0.98],[19768.75,19142.05]],"blue":[[20965.42,19309.53],[21242.66,19063.93],[21341.36,18976.03],[21364.83,18967.84,2,0.94],[21413.99,18968.58],[21439.7,18968.21],[21467.63,18964.11],[21483.65,18959.27],[21499.66,18952.19],[21522.38,18938.04],[21558.89,18913.46]],"indigo":[],"violet":[[20154.06,17910.43],[20124.61,17894.76],[20103.78,17883.19],[20094.14,17877.4],[20086.81,17867.76],[20084.72,17849.06,2,0.78],[20111.72,17812.42],[20349.2,17572.57],[20363.74,17533.14,2,-0.91],[20358.47,17521.18],[20351.34,17432.7,2,1],[20353.82,17428.5],[20391.83,17402.81,2,0.56],[20397.11,17401.4],[20449.19,17406.68,2,0.63],[20456.58,17410.55],[20517.47,17470.03],[20539.28,17483.75],[20556.53,17482.7,2,-1],[20558.99,17478.83,2,-0.22],[20777.59,16941.14]]}}</script>
+<script>
+const SCHOOLS=[[1,"澳門工聯職業技術中學","黑沙環","澳門台山李寶椿街","school","2025-11-24",[20757.22,20078.43],"https://www.kljc.edu.mo/"],[2,"海星中學（附屬小學）","風順堂","澳門燒灰爐巷10-12號","school","2025-11-24",[19739.55,17299.41],"https://edm.edu.mo/"],[3,"澳門教區梁文燕托兒所親子館","風順堂","澳門公園街","nursery","2025-11-24",[19747,17335],"https://www.cdhl.mo/"],[4,"氹仔中葡學校","氹仔","氹仔巴波沙總督前地","school","2025-11-24",[21620.09,13432.92],"https://www.lct.k12.edu.mo/lct/"],[5,"澳門街坊總會孟智豪夫人托兒所","黑沙環","澳門菜園涌巷70號澳門大廈地下","nursery","2026-05-25",[20644.45,20378.61],"https://www.ugamm.org.mo/portal/ctr/cms/info/goToInfoView?info_id=9d917c2cf88449f482fbe8c9eaa0e891"],[6,"協同特殊教育學校","筷子基","澳門青洲收容所街35號","special","2026-05-25",[20280.61,19886.79],"https://csse.k12.edu.mo/"],[7,"同善堂第五托兒所","筷子基","黑沙環1A號同善堂崔德祺主席紀念樓","nursery","2026-05-25",[21024.64,19692.97],"https://www.tst.org.mo/index.php/our-services/our-services-4"],[8,"婦聯學校","黑沙環","澳門馬揸度博士大馬路362號","school","2026-05-25",[21841.64,19394.14],"https://fuluen.edu.mo/pages/433"],[9,"鏡平學校（小學部）","黑沙環","澳門俾利喇街126-128A號","school","2026-05-25",[21030.49,19337.49],"http://www.keangpeng.edu.mo/introduction/primary"],[10,"庇道學校","塔石","澳門高地烏街118號","school","2026-05-25",[20966.14,19204.89],"https://www.brito.edu.mo/"],[11,"培道中學小學部分教處（永久歇業）","塔石","澳門美麗街11號","school","2026-05-25",[20263.89,18012.56],"https://primary.pooito.edu.mo/html5/"],[12,"聖羅撒托兒所","塔石","東望洋新街348號地下","nursery","2026-05-25",[20561.62,18016.15],"https://infantariodesantarosa.org.mo/"],[13,"下環浸會學校","風順堂","澳門下環街46-48號地下","school","2026-05-25",[19456.16,17573.81],"https://school.hwbs.edu.mo/"],[14,"仁慈堂李愛禮西灣托兒所","風順堂","澳門民國大馬路58-60號","nursery","2026-05-25",[19270.06,16718.22],"http://www.scmm.mo/frontend/content/index.php?id=34&hl=cn"],[15,"氹仔坊眾學校（分校）","氹仔","氹仔律政司街","school","2026-05-25",[21845.84,13679.21],"https://fctweb.org/2024/index.php"],[16,"明愛學校","氹仔","氹仔里斯本街387號","school","2026-05-25",[20737.65,14236.31],"https://www.caritas.org.mo/education-service/199"],[17,"二龍喉公立學校","塔石","澳門山洞巷二龍喉公園","school","2026-11-16",[21192.69,18762.91],"https://eof.k12.edu.mo/"],[18,"陳瑞祺永援中學","塔石","澳門得勝馬路28號","school","2026-11-16",[20993.91,18573.87],"https://www.cskphc.edu.mo/"],[19,"粵華中學","塔石","澳門得勝馬路18號","school","2026-11-16",[20885,18403],"https://www.yuetwah.edu.mo"],[20,"魯彌士主教幼稚園","塔石","澳門士多鳥拜斯大馬路","school","2026-11-16",[21072.36,18761.29],"https://jidjcn.com/"],[21,"鮑思高粵華小學","黑沙環","澳門亞馬喇馬路6號","school","2026-11-16",[21362.59,19153.73],"https://www.dbyw.edu.mo"],[22,"濠江中學","黑沙環","澳門亞馬喇馬路3號","school","2026-11-16",[21413.64,19075.81],"https://www.houkong.edu.mo"],[23,"氹仔坊眾學校","氹仔","氹仔沙維斯街220號","school","2026-11-16",[21319.4,14197.74],"https://www.fctweb.org"],[24,"濠江中學附屬英才學校","氹仔","氹仔成都街113號","school","2026-11-16",[21693.67,13943.28],"http://www.houkong.edu.mo/psa/"],[25,"培華中學附屬小學暨幼稚園","氹仔","氹仔米尼奧街93號","school","2026-11-16",[21235.86,14358.48],"http://www.puiva.edu.mo"],[26,"培道中學氹仔分校","氹仔","氹仔永誠街461至483號","school","2026-11-16",[21231,14409],"http://pooito.edu.mo"],[27,"沙梨頭坊眾學校","筷子基","澳門沙梨頭麻子街99號","school","2026-11-16",[20037.13,19000.02],"http://www.fcp.edu.mo"],[28,"沙梨頭浸信學校","筷子基","澳門沙梨頭海邊街169號S","school","2026-11-16",[20011.87,19131.77],"https://appl.dsej.gov.mo/eduenquiry/edu/eduweb/schinf/schooladdrlist.jsp?lang=c"],[29,"聖瑪沙利羅學校","風順堂","澳門下環街103號","school","2026-11-16",[19285.37,17475.81],"http://www.esmm.edu.mo"],[30,"聖若瑟教區中學第六校","筷子基","澳門青洲河邊馬路14-17號","school","2026-11-16",[19982.68,20013.2],"http://www.cdsj6.edu.mo"],[31,"工聯童真托兒所","氹仔","氹仔布拉干薩街濠景花園第二十至二十二座荷花苑地下及閣樓","nursery","2026-11-16",[21509.24,14054.47],"https://www.faomnursery.com/"],[32,"婦聯小白兔托兒所","氹仔","氹仔南京街481及501號濠景花園第二期（濠庭都會）第10及12座地下及閣樓","nursery","2026-11-16",[21677.91,14323.92],"https://www.womenchildcare.com.mo/"],[33,"聖瑪沙利羅慈惠托兒所","風順堂","澳門下環街105號","nursery","2026-11-16",[19261.52,17467.77],"http://www.esmm.edu.mo"],[34,"啟迪波波托兒所2","筷子基","澳門沙梨頭海邊大馬路352號新都成花園地下C座","nursery","2026-11-16",[20192.81,19145.86],"https://www.ias.gov.mo/zh/social-service-facilities/social-service-facilities-under-swb-all?first=B0&isSubsidized=all&second=B1&third=6654d369-1d72-fa57-00c0-500e37ef2ab8"],[35,"小海燕托兒所","塔石","澳門布魯塞爾街恆基花園第一座三樓","nursery","2026-11-16",[21421.47,17668.4],"https://www.ugamm.org.mo/"],[36,"聖若瑟國際托兒所","塔石","澳門倫敦街16號環宇豪庭PR/C","nursery","2026-11-16",[21268.09,17444.78],"https://cisjmacau.com"],[37,"澳門仁慈堂托兒所","塔石","新口岸馬濟時總督大馬路富達花園357號地下（另設宋玉生廣場322-362號誠豐商業中心2樓）","nursery","2026-11-16",[21277.26,17693.9],"http://www.scmm.mo"],[38,"聖若瑟教區中學第五校","黑沙環","澳門李寶椿街320-358號及台山中街253號","school","2026-11-30",[20641.14,20097.29],"https://www.cdsj5.edu.mo"],[39,"化地瑪聖母女子學校","黑沙環","澳門花地瑪教會街45號及51號","school","2026-11-30",[20681.92,20088.04],"http://www.fatima.edu.mo"],[40,"聖德蘭學校","筷子基","澳門青洲大馬路592號","school","2026-11-30",[20233.58,19982.89],"http://www.santateresa.k12.edu.mo"],[41,"澳門中華總商會附設青洲中學","筷子基","澳門青洲大馬路496號","school","2026-11-30",[20305.06,19974.51],"https://www.iv.edu.mo"],[42,"廣大中學","筷子基","澳門筷子基街筷子基社屋","school","2026-11-30",[19971.49,19435.16],"http://www.kwongtai.edu.mo"],[43,"澳門中華總商會附設商訓學校","黑沙環","澳門馬揸度博士大馬路539號","school","2026-11-30",[21715.04,19310.57],"http://www.esf.edu.mo"],[44,"澳門中德學校","黑沙環","澳門漁翁街90號","school","2026-11-30",[22084.72,19296.39],"http://www.chongtak.edu.mo"],[45,"澳坊中學（小幼部）","黑沙環","澳門東北大馬路109號南澳花園一、二樓","school","2026-11-30",[21561.98,19470.11],"https://www.emm.edu.mo"],[46,"澳門浸信中學","黑沙環","澳門黑沙環中街410號","school","2026-11-30",[21654.96,20096.5],"http://www.mbc.edu.mo"],[47,"菜農子弟學校（灣景分校）","黑沙環","澳門永寧街151號灣景園第一座地下及一樓B","school","2026-11-30",[21473.01,20137.31],"http://www.choinong.edu.mo"],[48,"菜農子弟學校（威龍分校）","黑沙環","澳門馬場大馬路222-268號威龍花園","school","2026-11-30",[21250.2,20245.1],"http://www.choinong.edu.mo"],[49,"澳坊中學（中學部）","黑沙環","澳門長壽大馬路355號","school","2026-11-30",[21188.07,20228.84],"https://www.emm.edu.mo"],[50,"德明學校","黑沙環","澳門祐漢市場街樂富新村一樓","school","2026-11-30",[21204.31,20066.23],"https://appl.dsej.gov.mo/eduenquiry/edu/eduweb/schinf/schooladdrlist.jsp?lang=c"],[51,"菜農子弟學校","黑沙環","澳門關閘馬路40號","school","2026-11-30",[20936.32,20048.18],"http://www.choinong.edu.mo"],[52,"新華學校（中學部）","黑沙環","澳門祐漢新村第八街37A-39號","school","2026-11-30",[21048,20192],"https://www.sunwah.edu.mo"],[53,"中葡職業技術學校","黑沙環","澳門勞動節街","school","2026-11-30",[21496.36,19882.2],"http://www.elctp.k12.edu.mo"],[54,"聖保祿學校","黑沙環","澳門黑沙環斜路12-14號","school","2026-11-30",[21253.33,19354.37],"http://www.esp.edu.mo"],[55,"包剪揼托兒所","塔石","澳門倫斯泰特大馬路258號百德大廈地下及三樓","nursery","2026-11-30",[21009.21,17478.74],"https://www.caritas.org.mo/"],[56,"母親會聖約翰托兒所（新口岸）","塔石","澳門波爾圖街403號光輝苑地下及二樓（AK）","nursery","2026-11-30",[21048.53,17392.6],"http://www.odm.org.mo"],[57,"澳門蒙特梭利幼兒中心","塔石","澳門冼星海大馬路167-273號恆基花園地下","nursery","2026-11-30",[21445.01,17669.16],"https://www.macaomontessori.com/"],[58,"同善堂第三托兒所","黑沙環","澳門馬場北路如意廣場寶豐閣68號地下","nursery","2026-11-30",[21351.61,20353.47],"https://www.tst.org.mo/index.php/our-services/our-services-4"],[59,"澳門福建婦誼第一托兒所","黑沙環","澳門市場街320號民安新邨第一座1樓A1及AC1座","nursery","2026-11-30",[21298.38,20067.35],"https://www.ias.gov.mo/zh/social-service-facilities/social-service-facilities-under-swb-all?first=B0&isSubsidized=all&second=B1&third=6654d327-211c-1a7c-00f8-8dbc254fe7cd"],[60,"婦聯第一托兒所","黑沙環","澳門區神父街273號八達新邨地下","nursery","2026-11-30",[21403.13,19359.23],"https://www.womenchildcare.com.mo/"],[61,"培華中學","氹仔","氹仔海洋花園第二街90號","school","2026-12-14",[20400.61,14645.35],"http://www.puiva.edu.mo"],[62,"培正中學","塔石","澳門高士德大馬路7號","school","2026-12-14",[20903.5,18935.86],"https://www.puiching.edu.mo/"],[63,"母親會聖約翰托兒所（高士德）","塔石","澳門高士德大馬路26號地下、一樓及二樓","nursery","2026-12-14",[20971.68,18925.81],"http://www.odm.org.mo"],[64,"澳門演藝學院","塔石","澳門高士德大馬路14-16號","school","2026-12-14",[21030.7,18869.99],"https://www.cons.gov.mo/"],[65,"全能寶寶","塔石","澳門塔石街37號地下","nursery","2026-12-14",[20782.8,18679.5],"https://www.ias.gov.mo/zh/social-service-facilities/social-service-facilities-under-swb-all?first=B0&isSubsidized=all&second=B1"],[66,"全能寶寶2","塔石","澳門沙嘉都喇賈罷麗街21號信託大廈地下A","nursery","2026-12-14",[20677.63,18726.38],"https://www.ias.gov.mo/zh/social-service-facilities/social-service-facilities-under-swb-all?first=B0&isSubsidized=all&second=B1"],[67,"濠江中學附屬小學","塔石","澳門亞豐素雅布基街25-27號","school","2026-12-14",[20575.17,18730.12],"http://www.houkong.edu.mo/hkps/"],[68,"慈幼中學","風順堂","澳門風順堂街16號","school","2026-12-14",[19734.6,17660.58],"http://www.ism.edu.mo"],[69,"聖若瑟教區中學第二校","風順堂","澳門風順堂上街1號","school","2026-12-14",[19737.24,17788.76],"https://www.cdsj.edu.mo/"],[70,"教業托兒所（林茂塘）","筷子基","澳門林茂海邊大馬路J地段泉福翡翠地下及一樓","nursery","2026-12-14",[20111.96,19263.66],"https://www.kaoyip.edu.mo/"],[71,"福建學校","黑沙環","澳門台山李寶椿街","school","2026-12-14",[20590.5,20130.18],"http://www.efk.edu.mo"],[72,"鄭觀應公立學校","黑沙環","澳門台山菜園涌邊街","school","2026-12-14",[20546.99,20246.36],"http://www.eozgy.k12.edu.mo/"],[73,"明愛托兒所","黑沙環","澳門台山菜園涌邊街343號","nursery","2026-12-14",[20596.12,20247.02],"https://www.caritas.org.mo/"],[74,"培道中學（南灣分校）","塔石","澳門南灣大馬路779號","school","2026-12-14",[20353.86,17976.14],"https://www.pooito.edu.mo/kindergarten"],[75,"聖安東尼幼兒院","塔石","澳門南灣大馬路743號一樓","nursery","2026-12-14",[20321.24,17973.04],"https://www.stanthonysmacau.com/"],[76,"聖羅撒女子中學中文部","塔石","澳門南灣家辣堂街21號","school","2026-12-14",[20477.46,17964.7],"http://www.santarosasc.edu.mo"],[77,"聖若瑟教區中學第四校","海傍","澳門大堂街17號","school","2026-12-14",[20152.73,18043.13],"https://www.cdsj.edu.mo/"],[78,"海暉學校","黑沙環","澳門關閘廣場新寶花園二樓","school","2026-12-14",[21191.02,20363.24],"http://www.hoifai.edu.mo"],[79,"鏡平學校（中學部）","黑沙環","澳門馬場大馬路389號","school","2026-12-14",[21359.01,20156.0],"http://www.keangpeng.edu.mo"],[80,"聖公會中學（澳門）","氹仔","氹仔北安徐日昇寅公馬路109-117號","school","2026-12-14",[22108.02,14542.8],"http://www.acm.edu.mo"],[81,"培正中學（路環校部）","路環","路環紅荷路252號","school","2026-12-14",[21605.27,10656.77],"https://coloane.puiching.edu.mo/"],[82,"傳承國際學校","路環","路環聯生填海區鄰近石排灣馬路之地段12a","school","2026-12-14",[21617.44,10802.29],"https://www.generations.edu.mo/"],[83,"石排灣公立學校","路環","路環石排灣蝴蝶谷大馬路CN6a地段","school","2026-12-14",[22201.21,10854.55],"http://www.eospv.k12.edu.mo"],[84,"工聯童樂托兒所","路環","路環石排灣蝴蝶谷大馬路居雅大廈第三座松苑地下","nursery","2026-12-14",[22149.06,10992.5],"https://www.faomnursery.com/"],[85,"九澳聖若瑟學校","路環","路環九澳村聖母馬路1151號","school","2026-12-14",[24399.97,11331.68],"http://www.sjkaho.edu.mo"],[86,"雷鳴道主教紀念學校","路環","路環九澳聖母馬路","school","2026-12-14",[24427.8,11372.04],"http://www.edlv.edu.mo"]];
+const ENV={origin:[2720,28800],size:512,
+ lods:[[0,42.33341800016934],[1,37.04174075014817],[2,31.750063500127002],[3,26.458386250105836],[4,21.16670900008467],[5,10.583354500042335],[6,5.291677250021167],[7,2.6458386250105836],[8,1.3229193125052918],[9,0.7937515875031751],[10,0.6085428837524343],[11,0.39687579375158755],[12,0.34395902125137584],[13,0.26458386250105836],[14,0.2248962831258996],[15,0.18520870375074083],[16,0.10583354500042334]],
+ url:'https://geoservice.gis.gov.mo/arcgis/rest/services/WebMap/Macau_T_new/MapServer/tile/{z}/{y}/{x}'};
+// 鎖定在澳門地區：中心可移動範圍（MacauProj 米），避免平移過頭跑出澳門
+const BOUNDS={xmin:18800,xmax:25600,ymin:9200,ymax:21600};
+
+function clampCenter(){
+  view.cx=Math.max(BOUNDS.xmin,Math.min(BOUNDS.xmax,view.cx));
+  view.cy=Math.max(BOUNDS.ymin,Math.min(BOUNDS.ymax,view.cy));
+}
+const $=s=>document.querySelector(s);
+// WGS84 經緯度 → MacauProj（Transverse Mercator, International 1924 橢球）
+// 與 86 筆資料同一套校正：先做 TM 正算，再套用由官方 POI 擬合的 affine
+function wgs84ToMacau(lat,lng){
+  const a=6378388.0, f=1/297.0, e2=2*f-f*f, ep2=e2/(1-e2);
+  const lon0=113.5364694444*Math.PI/180, lat0=22.2123972222*Math.PI/180;
+  const phi=lat*Math.PI/180, lam=lng*Math.PI/180;
+  const sp=Math.sin(phi), cp=Math.cos(phi), tp=Math.tan(phi);
+  const N=a/Math.sqrt(1-e2*sp*sp), T=tp*tp, C=ep2*cp*cp, A=(lam-lon0)*cp;
+  const M=p=>a*((1-e2/4-3*e2*e2/64-5*e2*e2*e2/256)*p
+    -(3*e2/8+3*e2*e2/32+45*e2*e2*e2/1024)*Math.sin(2*p)
+    +(15*e2*e2/256+45*e2*e2*e2/1024)*Math.sin(4*p)
+    -(35*e2*e2*e2/3072)*Math.sin(6*p));
+  const x=20000+N*(A+(1-T+C)*A*A*A/6+(5-18*T+T*T+72*C-58*ep2)*Math.pow(A,5)/120);
+  const y=20000+(M(phi)-M(lat0)+N*tp*(A*A/2+(5-T+9*C+4*C*C)*Math.pow(A,4)/24+(61-58*T+T*T+600*C-330*ep2)*Math.pow(A,6)/720));
+  return [1.006017*x+0.000897*y-452.081472, -0.001892*x+0.999812*y+176.085299];
+}
+const styleOf=t=>t==='nursery'?'n':t==='special'?'x':'s';
+const labelOf=t=>t==='nursery'?'托兒所':t==='special'?'特殊教育':'學校';
+const colorOf=t=>t==='nursery'?'#b26a0d':t==='special'?'#993556':'#185fa5';
+let view={cx:21500,cy:18500,z:11};   // z 為連續浮點， pinch/滾輪即時縮放
+let layout={cx:view.cx,cy:view.cy,z:view.z};  // 圖磚與圖釘 DOM 的排版基準（整數層級）
+const clampZ=z=>Math.max(4,Math.min(16,z));
+let visible=new Set(SCHOOLS.map(r=>r[0]));
+let activeId=null;
+const wrap=$('#map-wrap'),tiles=$('#tiles'),tilesOld=$('#tiles-old'),pins=$('#pins'),popup=$('#popup');
+let oldLayout=null,dropTimer=0;   // 換層時的舊畫面緩衝
+const side=$('#side'),menuBtn=$('#menu-btn'),sideOverlay=$('#side-overlay');
+function setSide(open){
+  side.classList.toggle('open',open);
+  sideOverlay.classList.toggle('open',open);
+  menuBtn.setAttribute('aria-expanded',open?'true':'false');
+  document.body.classList.toggle('side-open',open);
+}
+menuBtn.addEventListener('click',e=>{e.stopPropagation();setSide(!side.classList.contains('open'));});
+sideOverlay.addEventListener('click',()=>setSide(false));
+// resolution 支援浮動層級：在相鄰整數層級間作指數插值，讓連續縮放平滑銜接
+function res(z){
+ const z0=Math.max(0,Math.min(16,Math.floor(z))),z1=Math.min(16,z0+1),f=z-z0;
+ const a=ENV.lods[z0][1],b=ENV.lods[z1][1];
+ return f<=0?a:a*Math.pow(b/a,f);
+}
+let VW=0,VH=0,RECT=null;   // 快取視口尺寸與地圖包圍盒，避免每幀強制同步佈局
+function measure(){VW=wrap.clientWidth;VH=wrap.clientHeight;RECT=wrap.getBoundingClientRect();}
+let lastScale='';
+const scaleEl=$('#scale');
+let tileKey='';
+function world(x,y,z){const r=res(z);return [(x-ENV.origin[0])/r,(ENV.origin[1]-y)/r];}
+function screenOf(x,y){const W=VW,H=VH,[wcx,wcy]=world(view.cx,view.cy,view.z);const x0=wcx-W/2,y0=wcy-H/2,[wx,wy]=world(x,y,view.z);return [wx-x0,wy-y0];}
+function pinSVG(t){const c=colorOf(t);return '<svg width="20" height="26" viewBox="0 0 20 26" xmlns="http://www.w3.org/2000/svg"><path d="M10 0C4.5 0 0 4.5 0 10c0 7 10 16 10 16s10-9 10-16C20 4.5 15.5 0 10 0z" fill="'+c+'" stroke="#fff" stroke-width="1.6"/><circle cx="10" cy="10" r="3.4" fill="#fff"/></svg>';}
+function renderTiles(){
+ clampCenter();   // 每次重繪前把中心夾限在澳門範圍內
+ const W=VW,H=VH,z=layout.z,r=res(z);
+ const [wcx,wcy]=world(layout.cx,layout.cy,z);const x0=wcx-W/2,y0=wcy-H/2;
+ // 多讀一圈圖磚作緩衝，小幅度拖曳時不必重建 DOM
+ const PAD=2;
+ const c0=Math.floor(x0/512)-PAD,c1=Math.floor((x0+W)/512)+PAD,r0=Math.floor(y0/512)-PAD,r1=Math.floor((y0+H)/512)+PAD;
+ // 同一組圖磚只移動位置，不重建 DOM——避免手機拖曳時被 touch 的目標元素被移除而中斷手勢
+ const key=z+':'+c0+':'+r0+':'+c1+':'+r1, count=(c1-c0+1)*(r1-r0+1);
+ if(key===tileKey&&tiles.children.length===count){
+   let k=0;
+   for(let col=c0;col<=c1;col++)for(let row=r0;row<=r1;row++){
+     const img=tiles.children[k++];
+     img.style.left=(col*512-x0)+'px';img.style.top=(row*512-y0)+'px';
+   }
+ }else{
+   let html='';
+   for(let col=c0;col<=c1;col++)for(let row=r0;row<=r1;row++){
+     html+='<img src="'+ENV.url.replace('{z}',z).replace('{x}',col).replace('{y}',row)+'" style="left:'+(col*512-x0)+'px;top:'+(row*512-y0)+'px;width:512px;height:512px">';
+   }
+   tiles.innerHTML=html;tileKey=key;
+   trackTilesLoaded();   // 新瓦片載入完成後才移除過渡層
+ }
+}
+// 新瓦片載入完成（或超時）後才移除過渡層，避免下載空窗露灰
+function trackTilesLoaded(){
+ if(!oldLayout)return;
+ clearTimeout(dropTimer);
+ const imgs=tiles.querySelectorAll('img');
+ let pending=imgs.length;
+ if(!pending){dropOld();return;}
+ const done=()=>{if(--pending<=0)dropOld();};
+ imgs.forEach(im=>{if(im.complete)done();else{im.addEventListener('load',done,{once:true});im.addEventListener('error',done,{once:true});}});
+ dropTimer=setTimeout(dropOld,1600);   // 網路太慢時的兜底
+}
+function dropOld(){
+ clearTimeout(dropTimer);
+ if(!oldLayout)return;
+ oldLayout=null;tilesOld.innerHTML='';tilesOld.style.transform='translate3d(0,0,0)';
+}
+// 圖釘 DOM 只在篩選結果改變時重建；拖曳時只改 transform，避免每次 touchmove 重新解析 86 個 SVG
+let pinEls=new Map(),pinKey='';
+function renderPins(){
+ const W=VW,H=VH;
+ const list=SCHOOLS.filter(r=>visible.has(r[0]));
+ const key=list.map(r=>r[0]).join(',')+'|'+activeId;
+ if(key!==pinKey){
+   let html='';
+   for(const r of list){
+     html+='<div class="pin '+(r[0]===activeId?'active':'')+'" data-id="'+r[0]+'" title="'+r[1]+'">'+pinSVG(r[4])+'</div>';
+   }
+   pins.innerHTML=html;
+   pinEls=new Map([...pins.querySelectorAll('.pin')].map(el=>[Number(el.dataset.id),el]));
+   pinEls.forEach(el=>el.addEventListener('click',e=>{e.stopPropagation();focus(Number(el.dataset.id),true);}));
+   pinKey=key;
+ }
+ layoutPins();
+ if(activeId)positionPopup();
+ if(typeof drawGeoDot==='function')drawGeoDot();
+}
+function layoutPins(){
+ const list=SCHOOLS.filter(r=>visible.has(r[0]));
+ const W=VW,H=VH;
+ const r=res(layout.z),[wcx,wcy]=world(layout.cx,layout.cy,layout.z);
+ const x0=wcx-W/2,y0=wcy-H/2;
+ for(const s of list){
+   const el=pinEls.get(s[0]);if(!el)continue;
+   const px=(s[6][0]-ENV.origin[0])/r-x0,py=(ENV.origin[1]-s[6][1])/r-y0;
+   el.style.transform='translate3d('+px.toFixed(1)+'px,'+py.toFixed(1)+'px,0) translate(-50%,-100%)';
+   el.style.display=(px<-30||py<-30||px>W+30||py>H+30)?'none':'';
+ }
+}
+// 連續縮放：整層圖磚／圖釘當成一張圖做 GPU transform，手勢中不下載、不重建 DOM
+// layout = DOM 排版基準（整數層級）；view = 即時狀態（浮點層級）；差異用一個仿射變換補上。
+// ══════════════════════════════════════════════════════════════════
+// 分區線（由 mapping.html 內嵌，純顯示）
+// ══════════════════════════════════════════════════════════════════
+const ZC=[{id:'red',hex:'#e53935'},{id:'orange',hex:'#fb8c00'},{id:'yellow',hex:'#f2c200'},
+ {id:'green',hex:'#00a651'},{id:'blue',hex:'#1e88e5'},{id:'indigo',hex:'#3949ab'},{id:'violet',hex:'#8e24aa'}];
+function zSanitize(o){const out={};for(const c of ZC){let a=o&&Array.isArray(o[c.id])?o[c.id]:[];const cl=[];
+ for(const p of a){if(!Array.isArray(p)||!isFinite(p[0])||!isFinite(p[1]))continue;const f=p[2]?(p[2]===2?2:1):0;
+  if(f===2&&p.length>3&&isFinite(p[3])){const b=Math.max(-1,Math.min(1,Math.round(+p[3]*100)/100));cl.push(b?[+p[0],+p[1],2,b]:[+p[0],+p[1],2,0]);}
+  else cl.push(f?[+p[0],+p[1],f]:[+p[0],+p[1]]);}out[c.id]=cl;}return out;}
+let ZLINES=zSanitize(null);
+try{const el=document.getElementById('saved-lines');const o=JSON.parse((el.textContent||'').trim());if(o&&o.lines)ZLINES=zSanitize(o.lines);}catch(e){}
+const zFmt=v=>Math.round(v*10)/10;
+function zPath(sp){const n=sp.length;if(!n)return '';let d='M'+zFmt(sp[0][0])+' '+zFmt(sp[0][1]);if(n===1)return d;let i=1;
+ while(i<n){const f=sp[i][2];
+  if(f===2){const ax=sp[i-1][0],ay=sp[i-1][1],bx=sp[i][0],by=sp[i][1],dx=bx-ax,dy=by-ay,len=Math.hypot(dx,dy);
+   if(len>0.5){let bend=1;if(sp[i].length>3&&isFinite(sp[i][3]))bend=Math.max(-1,Math.min(1,sp[i][3]));
+    const bulge=Math.min(len*0.28,48)*bend;
+    if(Math.abs(bulge)<0.05)d+='L'+zFmt(bx)+' '+zFmt(by);
+    else{const cx=(ax+bx)/2+(-dy/len)*bulge,cy=(ay+by)/2+(dx/len)*bulge;d+='Q'+zFmt(cx)+' '+zFmt(cy)+' '+zFmt(bx)+' '+zFmt(by);}}
+   else d+='L'+zFmt(bx)+' '+zFmt(by);i++;
+  }else if(f===1){const a=i-1;let b=i;while(b+1<n&&sp[b+1][2]===1)b++;const tx=[],ty=[];
+   for(let k=a;k<=b;k++){let vx,vy;
+    if(k===a){if(a>0){vx=(sp[a+1][0]-sp[a-1][0])/2;vy=(sp[a+1][1]-sp[a-1][1])/2;}else{vx=sp[a+1][0]-sp[a][0];vy=sp[a+1][1]-sp[a][1];}}
+    else if(k===b){if(b<n-1){vx=(sp[b+1][0]-sp[b-1][0])/2;vy=(sp[b+1][1]-sp[b-1][1])/2;}else{vx=sp[b][0]-sp[b-1][0];vy=sp[b][1]-sp[b-1][1];}}
+    else{vx=(sp[k+1][0]-sp[k-1][0])/2;vy=(sp[k+1][1]-sp[k-1][1])/2;}
+    tx.push(vx);ty.push(vy);}
+   for(let k=a;k<b;k++){const p0=sp[k],p1=sp[k+1],idx=k-a;
+    const c1x=p0[0]+tx[idx]/3,c1y=p0[1]+ty[idx]/3,c2x=p1[0]-tx[idx+1]/3,c2y=p1[1]-ty[idx+1]/3;
+    d+='C'+zFmt(c1x)+' '+zFmt(c1y)+' '+zFmt(c2x)+' '+zFmt(c2y)+' '+zFmt(p1[0])+' '+zFmt(p1[1]);}
+   i=b+1;
+  }else{d+='L'+zFmt(sp[i][0])+' '+zFmt(sp[i][1]);i++;}}
+ return d;}
+const zNS='http://www.w3.org/2000/svg',zSvg=document.getElementById('zone-svg'),zG=document.getElementById('lines-g'),zP={};
+for(const c of ZC){const cg=document.createElementNS(zNS,'path');
+ cg.setAttribute('fill','none');cg.setAttribute('stroke','#ffffff');cg.setAttribute('stroke-opacity','0.9');
+ cg.setAttribute('stroke-width','7');cg.setAttribute('stroke-linecap','round');cg.setAttribute('stroke-linejoin','round');
+ const ln=document.createElementNS(zNS,'path');ln.setAttribute('fill','none');ln.setAttribute('stroke',c.hex);
+ ln.setAttribute('stroke-width','4.2');ln.setAttribute('stroke-linecap','round');ln.setAttribute('stroke-linejoin','round');
+ zG.appendChild(cg);zG.appendChild(ln);zP[c.id]={casing:cg,line:ln};}
+// 分區線以 layout 座標（螢幕像素，整數層級）繪製；手勢期間只做與圖磚相同的 GPU transform，
+// 不重建 SVG 路徑，讓手機拖曳／縮放更順。
+function zLay(x,y){
+ const r=res(layout.z),[wcx,wcy]=world(layout.cx,layout.cy,layout.z);
+ const x0=wcx-VW/2,y0=wcy-VH/2;
+ return [(x-ENV.origin[0])/r-x0,(ENV.origin[1]-y)/r-y0];
+}
+let zoneKey='';
+function drawZones(){
+ const key=layout.z+'|'+layout.cx.toFixed(2)+'|'+layout.cy.toFixed(2)+'|'+VW+'x'+VH;
+ if(key===zoneKey)return;zoneKey=key;
+ for(const c of ZC){const pts=ZLINES[c.id];let d='';
+  if(pts.length>1){const sp=new Array(pts.length);
+   for(let i=0;i<pts.length;i++){const q=pts[i],sc=zLay(q[0],q[1]);sp[i]=[sc[0],sc[1],q[2]||0];if(q[2]===2&&q.length>3)sp[i].push(q[3]);}
+   d=zPath(sp);}
+  zP[c.id].casing.setAttribute('d',d);zP[c.id].line.setAttribute('d',d);}}
+
+function applyView(){
+ clampCenter();
+ const rV=res(view.z),rL=res(layout.z);
+ const sc=rL/rV;                                   // 相對 layout 的縮放倍率
+ const W=VW,H=VH;
+ const tx=(layout.cx-view.cx)/rV+W/2*(1-sc);
+ const ty=(view.cy-layout.cy)/rV+H/2*(1-sc);
+ // 純平移時省略 scale，避免不必要的矩陣運算與紋理重採樣
+ const t=(sc>0.9999&&sc<1.0001)
+   ?'translate3d('+tx.toFixed(2)+'px,'+ty.toFixed(2)+'px,0)'
+   :'translate3d('+tx.toFixed(2)+'px,'+ty.toFixed(2)+'px,0) scale('+sc.toFixed(5)+')';
+ tiles.style.transform=t;pins.style.transform=t;zSvg.style.transform=t;
+ if(oldLayout){   // 舊層按它自己的 layout 對齊當前視野，換層瞬間無跳動
+   const scO=res(oldLayout.z)/rV;
+   const txO=(oldLayout.cx-view.cx)/rV+W/2*(1-scO);
+   const tyO=(view.cy-oldLayout.cy)/rV+H/2*(1-scO);
+   tilesOld.style.transform='translate3d('+txO.toFixed(2)+'px,'+tyO.toFixed(2)+'px,0) scale('+scO.toFixed(5)+')';
+ }
+ drawZones();   // 分區線：僅在 layout 改變時重繪，其餘跟隨 tiles 的 transform
+ const m=100*rV,st=m>=1000?(m/1000).toFixed(1)+' km':Math.round(m)+' m';
+ if(st!==lastScale){lastScale=st;scaleEl.textContent=st;}
+ syncSlider();   // 拉軸與目前縮放層級同步
+ if(typeof geoPos!=='undefined'&&geoPos)drawGeoDot();   // 定位點錨定真實座標，隨地圖平移／縮放同步
+ if(typeof searchPt!=='undefined'&&searchPt)drawSearchPin();   // 搜尋結果標記同步
+}
+function relayout(){
+ clampCenter();
+ const nz=clampZ(Math.round(view.z));
+ if(nz!==layout.z&&tiles.children.length){   // 換層級：把當前畫面移入過渡層
+   tilesOld.innerHTML='';
+   while(tiles.firstChild)tilesOld.appendChild(tiles.firstChild);
+   oldLayout={cx:layout.cx,cy:layout.cy,z:layout.z};
+   tileKey='';
+ }
+ layout={cx:view.cx,cy:view.cy,z:nz};
+ renderTiles();renderPins();
+ applyView();
+}
+let raf=0;
+function scheduleView(){
+ if(raf)return;
+ raf=requestAnimationFrame(()=>{raf=0;applyView();});
+}
+// 手勢結束後才載入對應層級的清晰圖磚（不在手指移動時阻塞）
+let settleT;
+function settle(){clearTimeout(settleT);settleT=setTimeout(()=>{relayout();},130);}
+function positionPopup(){
+ const r=SCHOOLS.find(x=>x[0]===activeId);if(!r)return;
+ const [px,py]=screenOf(r[6][0],r[6][1]);
+ popup.style.left=Math.min(Math.max(8,px+14),VW-290)+'px';
+ popup.style.top=Math.min(Math.max(8,py-70),VH-140)+'px';
+}
+// ══════════════════════════════════════════════════════════════════
+// Map / School 模式切換與地點搜索
+// ══════════════════════════════════════════════════════════════════
+let mode='school';
+let searchPt=null;
+function drawSearchPin(){
+ const el=$('#search-pin');
+ if(!searchPt){el.style.display='none';return;}
+ const s=screenOf(searchPt[0],searchPt[1]);
+ if(s[0]<-20||s[1]<-20||s[0]>VW+20||s[1]>VH+20){el.style.display='none';return;}
+ el.style.display='block';
+ el.style.transform='translate3d('+s[0].toFixed(1)+'px,'+s[1].toFixed(1)+'px,0) translate(-50%,-100%)';
+}
+function closePlaceResults(){const el=$('#place-results');el.classList.remove('open');el.innerHTML='';}
+function escHtml(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function escHtml(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+let placeSeq=0,placeTimer=0,placeItems=[],placeCoords={};
+const PLACE_API='https://webmap.gis.gov.mo/newwebmap/MGIS_new/dwr/call/plaincall/InstanceQry/findSpatialResults';
+function placeSearch(q){
+ q=(q||'').trim();
+ clearTimeout(placeTimer);
+ if(!q){closePlaceResults();return;}
+ placeTimer=setTimeout(()=>runPlaceSearch(q),90);   // 縮短防抖，打字後更快出結果
+}
+async function fetchFullResults(q){
+ const fd=new FormData();
+ fd.append('data',q);fd.append('searchType','1001');fd.append('pageNo','1');fd.append('recordsPerPage','15');fd.append('lang','C');
+ const res=await fetch(PLACE_API,{method:'POST',body:fd});
+ const data=await res.json();
+ return (data&&data.result)||[];
+}
+function cacheCoords(list){
+ for(const r of list){
+  const name=(r.cname||r.sname||r.ename||r.pname||'').trim();
+  if(!name)continue;
+  const x=parseFloat(r.x),y=parseFloat(r.y);
+  if(!isFinite(x)||!isFinite(y))continue;
+  const desc=r.description?String(r.description).split('&_&')[0].trim():'';
+  if(!placeCoords[name])placeCoords[name]={x:x,y:y,sub:(desc&&desc!==name)?desc:''};
+ }
+}
+function renderPlaceItems(items){
+ placeItems=items;
+ const box=$('#place-results');
+ box.innerHTML=items.map((it,i)=>'<div class="pr" data-i="'+i+'"><div class="pr-n">'+escHtml(it.name)+'</div>'+(it.sub?'<div class="pr-a">'+escHtml(it.sub)+'</div>':'')+'</div>').join('');
+ box.classList.add('open');
+ box.querySelectorAll('.pr[data-i]').forEach(el=>el.addEventListener('click',()=>{const it=placeItems[Number(el.dataset.i)];if(it)pickPlace(it.name);}));
+}
+async function runPlaceSearch(q){
+ const seq=++placeSeq;
+ const box=$('#place-results');
+ box.innerHTML='<div class="pr" style="color:#8a97a6;cursor:default">搜尋中…</div>';box.classList.add('open');
+ // 1) 極速建議（官方 AutoSearch，約 60ms）先顯示
+ const autoP=fetch('https://webmap.gis.gov.mo/newwebmap/MGIS_new/AutoSearch?q='+encodeURIComponent(q)+'&limit=15&timestamp='+Date.now()+'&type=1001&lang=C')
+   .then(r=>r.text()).catch(()=>'');
+ // 2) 完整結果（含座標）同時背景取得，供點擊定位
+ const fullP=fetchFullResults(q).catch(()=>null);
+ const auto=await autoP;
+ if(seq!==placeSeq)return;
+ const names=(auto||'').replaceAll('\r','').split('\n').map(t=>t.trim()).filter(t=>t.length>0).slice(0,15);
+ if(names.length){
+  renderPlaceItems(names.map(n=>({name:n,sub:(placeCoords[n]&&placeCoords[n].sub)||''})));
+  fullP.then(list=>{if(list)cacheCoords(list);});
+  return;
+ }
+ const list=await fullP;
+ if(seq!==placeSeq)return;
+ if(!list||!list.length){box.innerHTML='<div class="pr" style="color:#8a97a6;cursor:default">沒有吻合的地點</div>';box.classList.add('open');return;}
+ cacheCoords(list);
+ renderPlaceItems(list.map(r=>{
+  const name=(r.cname||r.sname||r.ename||r.pname||'').trim();
+  const desc=r.description?String(r.description).split('&_&')[0].trim():'';
+  return {name:name,sub:(desc&&desc!==name)?desc:''};
+ }));
+}
+async function pickPlace(name){
+ closePlaceResults();$('#place-q').value=name;
+ let c=placeCoords[name];
+ if(!c){
+  const list=await fetchFullResults(name).catch(()=>null);
+  if(list&&list.length){
+   cacheCoords(list);
+   c=placeCoords[name];
+   if(!c){const r=list[0];const x=parseFloat(r.x),y=parseFloat(r.y);if(isFinite(x)&&isFinite(y))c={x:x,y:y};}
+  }
+ }
+ if(!c||!isFinite(c.x)||!isFinite(c.y))return;
+ searchPt=[c.x,c.y];geoFollow=false;view.cx=c.x;view.cy=c.y;view.z=zForMeters(70);relayout();
+}
+$('#place-q').addEventListener('input',e=>placeSearch(e.target.value));
+$('#place-q').addEventListener('focus',e=>{if(e.target.value.trim())placeSearch(e.target.value);});
+$('#place-q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(placeTimer);const q=e.target.value.trim();if(q)runPlaceSearch(q);}});
+document.addEventListener('click',e=>{if(!e.target.closest('#map-search'))closePlaceResults();});
+function setMode(m){
+ mode=m;
+ document.body.classList.toggle('mode-map',m==='map');
+ document.body.classList.toggle('mode-school',m==='school');
+ $('#tab-map').classList.toggle('active',m==='map');
+ $('#tab-school').classList.toggle('active',m==='school');
+ if(m==='map'){
+   activeId=null;popupKind=null;popup.style.display='none';
+   document.querySelectorAll('.row').forEach(el=>el.classList.remove('active'));
+   closePlaceResults();
+ }else{
+   searchPt=null;$('#search-pin').style.display='none';
+   closePlaceResults();$('#place-q').value='';
+ }
+ relayout();
+}
+$('#tab-map').onclick=()=>setMode('map');
+$('#tab-school').onclick=()=>setMode('school');
+
+// 依「比例尺 100px 代表幾公尺」反推連續縮放層級（res 遞減，二分搜尋）
+function zForMeters(m){
+ const target=m/100;
+ let lo=4,hi=16;
+ for(let i=0;i<40;i++){const mid=(lo+hi)/2;if(res(mid)>target)lo=mid;else hi=mid;}
+ return (lo+hi)/2;
+}
+function focus(id,fromMap){
+ geoFollow=false;   // 點學校定位時暫停導航跟隨
+ const r=SCHOOLS.find(x=>x[0]===id);if(!r)return;
+ setSide(false);   // 點學校／托兒所後手機側欄自動收起
+ activeId=id;
+ if(!fromMap){view.cx=r[6][0];view.cy=r[6][1];view.z=zForMeters(70);}  // 左側點擊→置中並顯示 70m
+ relayout();
+ popup.innerHTML='<span class="pclose" id="pclose">×</span><div class="ptitle">'+r[1]+'</div><div>'+labelOf(r[4])+' · '+r[2]+'</div><div>'+r[3]+'</div><div style="color:#0a7d55">'+r[5]+' 生效</div>';
+ popup.style.display='block';positionPopup();
+ popupKind='school';
+ $('#pclose').onclick=()=>{popupKind=null;popup.style.display='none';activeId=null;relayout();};
+ document.querySelectorAll('.row').forEach(el=>el.classList.toggle('active',Number(el.dataset.id)===id));
+}
+let typeFilter='';   // ''｜'school'｜'nursery'（由學校／托兒所按鈕切換）
+// 各階段政府新聞稿（來源：澳門特別行政區政府新聞局）
+const NEWS=[
+ {eff:'2025-11-24',pub:'2025-11-24',label:'首階段 · 3 校 1 托',title:'3間學校及1間托兒所門口設置禁煙地點　首日實施情況暢順',url:'https://www.gov.mo/zh-hant/news/1195628/'},
+ {eff:'2026-05-25',pub:'2026-05-24',label:'新增 8 校 4 托 · 累計 12',title:'明（25）日起新增8間學校及4間托兒所門口設置禁煙地點　保護未成年人健康　共建健康社區',url:'https://www.gov.mo/zh-hant/news/1238511/'},
+ {eff:'2026-11-16',pub:'2026-11-13',label:'新增 21 間 · 累計 37',title:'11月16日起新增21間學校及托兒所門口設為禁煙地點　累計共37間學校及托兒所門口納入禁煙範圍　保護未成年人健康',url:'https://www.gov.mo/zh-hant/news/1281936/'},
+ {eff:'2026-11-30',pub:'2026-11-28',label:'新增 23 間 · 累計 60',title:'11月30日起新增23間學校及托兒所門口設為禁煙地點　累計共60間學校及托兒所門口納入禁煙範圍　保護未成年人健康',url:'https://www.gov.mo/zh-hant/news/1285565/'},
+ {eff:'2026-12-14',pub:'2026-12-13',label:'新增 26 間 · 累計 86',title:'12月14日起新增26間學校及托兒所門口設為禁煙地點　累計共86間學校及托兒所門口納入禁煙範圍　保護未成年人健康',url:'https://www.gov.mo/zh-hant/news/1288421/'}
+];
+const newsBtn=$('#news-btn'),newsPanel=$('#news-panel');
+newsPanel.innerHTML='<div class="np-hd">政府新聞稿（點擊前往官方原文）</div>'+
+ NEWS.slice().reverse().map(n=>
+   '<a href="'+n.url+'" target="_blank" rel="noopener">'+
+   '<span class="np-date">'+n.eff+' 生效 · '+n.label+'</span>'+
+   '<span class="np-title">'+n.title+'</span></a>').join('');
+function toggleNews(open){
+ const v=(open===undefined)?!newsPanel.classList.contains('open'):open;
+ newsPanel.classList.toggle('open',v);
+ newsBtn.setAttribute('aria-expanded',v?'true':'false');
+}
+newsBtn.onclick=e=>{e.stopPropagation();toggleNews();};
+newsPanel.addEventListener('click',e=>{if(e.target.closest('a'))toggleNews(false);});
+document.addEventListener('click',e=>{
+ if(newsPanel.classList.contains('open')&&!e.target.closest('#news-panel')&&!e.target.closest('#news-btn'))toggleNews(false);
+});
+function renderList(){
+ const q=$('#q').value.trim(),d=$('#district').value,e=$('#eff').value;
+ // 基礎篩選（不含類別按鈕），用於按鈕上的數字
+ const base=SCHOOLS.filter(r=>(!d||r[2]===d)&&(!e||r[5]===e)&&(!q||r[1].includes(q)||r[3].includes(q)||r[2].includes(q)));
+ // 特殊教育併入「學校」類別
+ const nS=base.filter(r=>r[4]!=='nursery').length;
+ const nN=base.filter(r=>r[4]==='nursery').length;
+ $('#cnt-school').textContent=nS+' 學校';
+ $('#cnt-nursery').textContent=nN+' 托兒所';
+ $('#cnt-school').classList.toggle('on',typeFilter==='school');
+ $('#cnt-nursery').classList.toggle('on',typeFilter==='nursery');
+ $('#cnt-school').disabled=nS===0;
+ $('#cnt-nursery').disabled=nN===0;
+ // 套用類別按鈕
+ const list=base.filter(r=>!typeFilter||(typeFilter==='school'?r[4]!=='nursery':r[4]==='nursery'));
+ list.sort((a,b)=>(a[4]==='nursery'?1:0)-(b[4]==='nursery'?1:0)||b[5].localeCompare(a[5])||a[0]-b[0]);
+ visible=new Set(list.map(r=>r[0]));
+ $('#cnt-all').textContent='('+list.length+' 間)';
+ $('#list').innerHTML=list.map(r=>'<div class="row '+(r[0]===activeId?'active':'')+'" data-id="'+r[0]+'"><div class="rname"><span>'+r[1]+'</span>'+(r[7]?'<a class="site" href="'+r[7]+'" target="_blank" rel="noopener" title="開啟學校網站" data-site="1"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a>':'')+'</div><div class="rmeta"><span class="badge '+styleOf(r[4])+'">'+labelOf(r[4])+'</span><span>'+r[2]+'</span><span>'+r[5]+' 生效</span></div></div>').join('')||'<div style="padding:18px;color:#8a97a6;font-size:12px">沒有符合的機構</div>';
+ document.querySelectorAll('.row').forEach(el=>el.addEventListener('click',e=>{if(e.target.closest('[data-site]'))return;focus(Number(el.dataset.id));}));
+ relayout();
+}
+function fitAll(){
+ if(typeof geoFollow!=='undefined')geoFollow=false;  // 手動改變視野即暫停導航跟隨
+ if(!visible.size)return;
+ const pts=SCHOOLS.filter(r=>visible.has(r[0])).map(r=>r[6]);
+ const xs=pts.map(p=>p[0]).sort((a,b)=>a-b),ys=pts.map(p=>p[1]).sort((a,b)=>a-b);
+ const med=a=>a[Math.floor(a.length/2)];
+ // 中心取中位數（學校最密集的澳門半島市區），避免包圍盒中心落在路環以南的海面，
+ // 導致使用者在畫面中央放大時鎖定海面、看似空白。
+ view.cx=med(xs);view.cy=med(ys);
+ const W=VW,H=VH;
+ // 由中心到最遠點決定縮放，確保所有過濾結果仍在畫面內
+ const farX=Math.max(Math.abs(xs[0]-view.cx),Math.abs(xs[xs.length-1]-view.cx));
+ const farY=Math.max(Math.abs(ys[0]-view.cy),Math.abs(ys[ys.length-1]-view.cy));
+ let z=16;while(z>4&&(farX*2/res(z)>W*0.92||farY*2/res(z)>H*0.92))z--;
+ view.z=z;popupKind=null;popup.style.display='none';activeId=null;relayout();
+}
+const dates=[...new Set(SCHOOLS.map(r=>r[5]))].sort((a,b)=>b.localeCompare(a)); // 生效日期由新到舊（倒序）
+const distOrder=['黑沙環','筷子基','塔石','海傍','風順堂','氹仔','路環'];
+const dists=distOrder.filter(d=>SCHOOLS.some(x=>x[2]===d));
+$('#district').innerHTML='<option value="">全部區份</option>'+dists.map(d=>'<option value="'+d+'">'+d+'（'+SCHOOLS.filter(x=>x[2]===d).length+'）</option>').join('');
+$('#eff').innerHTML='<option value="">全部生效日期</option>'+dates.map(d=>'<option value="'+d+'">'+d+' 生效（'+SCHOOLS.filter(x=>x[5]===d).length+'）</option>').join('');
+['#q','#district','#eff'].forEach(s=>$(s).addEventListener('input',renderList));
+// 縮放拉軸：左右拖動連續縮放，以可視區域中心為基準
+const zoomSlider=$('#zoom-slider');
+let sliderBusy=false,sliderVal=-1;
+function visCenter(){const off=(mode==='school'&&!isMobile())?360:0;return [(off+VW)/2,VH/2];}
+function syncSlider(){
+ if(sliderBusy)return;
+ const v=Math.round(view.z*100)/100;
+ if(v!==sliderVal){sliderVal=v;zoomSlider.value=v;}
+}
+function sliderDone(){sliderBusy=false;settle();}
+zoomSlider.addEventListener('input',()=>{
+ sliderBusy=true;geoFollow=false;
+ const c=visCenter();
+ zoomAt(c[0],c[1],parseFloat(zoomSlider.value));
+});
+zoomSlider.addEventListener('change',sliderDone);
+zoomSlider.addEventListener('pointerup',sliderDone);
+zoomSlider.addEventListener('touchend',sliderDone,{passive:true});
+zoomSlider.addEventListener('keyup',sliderDone);
+// 顯示全部：回到預設視野（1.4 km，澳門半島與氹仔置中）
+$('#fit-btn').onclick=()=>{
+ geoFollow=false;activeId=null;popupKind=null;popup.style.display='none';
+ view.cx=20685;view.cy=16906;view.z=zForMeters(1400);
+ relayout();
+};
+// 重設：清空搜尋／區份／日期，還原初始視野
+$('#reset').onclick=()=>{
+  $('#q').value='';$('#district').value='';$('#eff').value='';
+  typeFilter='';
+  activeId=null;popupKind=null;popup.style.display='none';
+  if(geoWatchId!==null&&navigator.geolocation.clearWatch){navigator.geolocation.clearWatch(geoWatchId);geoWatchId=null;}
+  geoPos=null;geoFollow=false;$('#geo-dot').style.display='none';
+  renderList();fitAll();
+};
+// 學校／托兒所按鈕：點擊篩選，再點一次取消
+function toggleType(t){
+  typeFilter=(typeFilter===t)?'':t;
+  activeId=null;popupKind=null;popup.style.display='none';
+  renderList();fitAll();
+}
+$('#cnt-school').onclick=()=>toggleType('school');
+$('#cnt-nursery').onclick=()=>toggleType('nursery');
+// ── 定位：藍點錨定真實地理座標，watchPosition 導航式實時跟隨 ──
+let geoPos=null;        // MacauProj [x,y] — 真實地理位置，不隨地圖平移改變
+let geoLL=null;         // [lat,lng]
+let geoAcc=0;
+let geoWatchId=null;
+let geoFollow=false;    // 導航跟隨：真人移動時地圖中心跟著藍點；手動操作地圖時自動暫停
+let popupKind=null;     // 目前資訊框種類：'school'｜'geo'｜null（避免定位回傳覆蓋學校框）
+const GEO_FLAG='macau_geo_consent_v1';
+function isMobile(){return matchMedia('(max-width:760px),(hover:none)').matches;}
+function getConsent(){try{return localStorage.getItem(GEO_FLAG);}catch(e){return null;}}
+function setConsent(v){try{localStorage.setItem(GEO_FLAG,v);}catch(e){}}
+function drawGeoDot(){
+  const el=$('#geo-dot');
+  if(typeof geoPos==='undefined'||!geoPos){el.style.display='none';return;}
+  const [px,py]=screenOf(geoPos[0],geoPos[1]);
+  if(px<-20||py<-20||px>VW+20||py>VH+20){el.style.display='none';return;}
+  el.style.display='block';el.style.transform='translate3d('+(px-9).toFixed(1)+'px,'+(py-9).toFixed(1)+'px,0)';
+}
+function geoPopupHTML(){
+  return '<span class="pclose" id="pclose">×</span><div class="ptitle">我目前的位置</div>'+
+    '<div>經緯度：'+geoLL[0].toFixed(5)+', '+geoLL[1].toFixed(5)+'</div>'+
+    '<div style="color:#6b7c8f;font-size:11px">誤差約 ±'+Math.round(geoAcc)+' m · 實時定位中</div>';
+}
+function placeGeoPopup(){
+  const [px,py]=screenOf(geoPos[0],geoPos[1]);
+  popup.style.left=Math.min(Math.max(8,px+16),VW-290)+'px';
+  popup.style.top=Math.min(Math.max(8,py-70),VH-140)+'px';
+}
+function onGeoFix(pos,first){
+  geoLL=[pos.coords.latitude,pos.coords.longitude];
+  geoAcc=pos.coords.accuracy;
+  const np=wgs84ToMacau(geoLL[0],geoLL[1]);
+  const prev=geoPos;geoPos=np;
+  const moved=prev?Math.hypot(np[0]-prev[0],np[1]-prev[1]):Infinity;
+  if(getConsent()!=='granted')setConsent('granted');
+  if(geoFollow&&(first||moved>0.3)){
+    view.cx=np[0];view.cy=np[1];
+    if(first){view.z=Math.max(view.z,14);relayout();}
+    else{
+      // 導航跟隨用輕量 transform，不重建圖磚；偏離過遠才重新錨定
+      const r=res(view.z);
+      if(Math.abs(view.cx-layout.cx)/r>300||Math.abs(view.cy-layout.cy)/r>300)relayout();
+      else scheduleView();
+    }
+  }else drawGeoDot();
+  if(popupKind==='geo'){   // 只更新定位框，絕不覆蓋學校資訊框
+    popup.innerHTML=geoPopupHTML();placeGeoPopup();
+    $('#pclose').onclick=()=>{popupKind=null;popup.style.display='none';};
+  }
+}
+function startWatch(){
+  if(!navigator.geolocation){alert('此瀏覽器不支援定位功能');return;}
+  if(geoWatchId!==null)return;
+  const btn=$('#geo-btn');btn.classList.add('loading');
+  let first=true;
+  geoWatchId=navigator.geolocation.watchPosition(
+    pos=>{btn.classList.remove('loading');onGeoFix(pos,first);first=false;},
+    err=>{
+      btn.classList.remove('loading');
+      if(err.code===1)setConsent('denied');
+      const msg={1:'定位權限被拒絕，請在瀏覽器設定允許位置存取',2:'無法取得位置資訊',3:'定位逾時'}[err.code]||'定位失敗';
+      if(err.code!==1)alert(msg);
+    },
+    {enableHighAccuracy:true,timeout:15000,maximumAge:0}
+  );
+}
+$('#geo-btn').onclick=()=>{
+  if(!navigator.geolocation){alert('此瀏覽器不支援定位功能');return;}
+  activeId=null;popup.style.display='none';popupKind='geo';geoFollow=true;
+  document.querySelectorAll('.row').forEach(el=>el.classList.remove('active'));
+  if(!geoPos)startWatch();
+  else{
+    view.cx=geoPos[0];view.cy=geoPos[1];view.z=Math.max(view.z,14);geoFollow=true;relayout();
+    popup.innerHTML=geoPopupHTML();popup.style.display='block';placeGeoPopup();
+    $('#pclose').onclick=()=>{popupKind=null;popup.style.display='none';};
+    startWatch();
+  }
+};
+// 手機第一次進入詢問定位；同意後記住，之後直接實時定位、不再詢問
+(function bootGeo(){
+  if(!navigator.geolocation||!isMobile())return;
+  const c=getConsent();
+  if(c==='granted'||c===null){geoFollow=true;startWatch();}  // null=首次觸發瀏覽器詢問
+  // denied：尊重先前拒絕，不主動詢問；使用者可按定位鈕再試
+})();
+// ── 互動：滑鼠拖曳／滾輪縮放（以游標為中心）、手機單指拖曳／雙指 pinch ──
+function screenToWorld(px,py){const W=VW,H=VH,r=res(view.z);
+  const [wcx,wcy]=world(view.cx,view.cy,view.z);const x0=wcx-W/2,y0=wcy-H/2;
+  return [ENV.origin[0]+(x0+px)*r, ENV.origin[1]-(y0+py)*r];}
+function zoomAt(px,py,nz){
+  nz=clampZ(nz);
+  if(Math.abs(nz-view.z)<1e-4)return;
+  const [wx,wy]=screenToWorld(px,py);           // 縮放前該螢幕點對應的地圖座標
+  view.z=nz;
+  const W=VW,H=VH,r=res(nz);
+  const [wcx,wcy]=world(wx,wy,nz);               // 同一地圖點在新縮放下的像素座標
+  // 讓同一地圖點仍落在 (px,py)：中心像素 = 點像素 − 游標 + 畫面一半
+  view.cx=ENV.origin[0]+(wcx-px+W/2)*r;
+  view.cy=ENV.origin[1]-(wcy-py+H/2)*r;
+  clampCenter();
+  scheduleView();
+}
+// 滑鼠滾輪
+wrap.addEventListener('wheel',e=>{e.preventDefault();geoFollow=false;const b=RECT;
+  zoomAt(e.clientX-b.left,e.clientY-b.top,view.z+(e.deltaY<0?0.32:-0.32));settle();},{passive:false});
+// 滑鼠拖曳
+let drag=null;
+wrap.addEventListener('mousedown',e=>{if(e.target.closest('.pin')||e.target.closest('.ctrls'))return;
+  measure();
+  geoFollow=false;popupKind=null;popup.style.display='none';
+  drag={x:e.clientX,y:e.clientY,cx:view.cx,cy:view.cy};});
+window.addEventListener('mousemove',e=>{if(!drag)return;const r=res(view.z);
+  view.cx=drag.cx-(e.clientX-drag.x)*r;view.cy=drag.cy+(e.clientY-drag.y)*r;scheduleView();});
+window.addEventListener('mouseup',()=>drag=null);
+// 觸控：單指拖曳、雙指 pinch（以兩指中點為中心）
+let touch={mode:null};
+function touchPts(e){const b=RECT;
+  return [...e.touches].map(t=>({x:t.clientX-b.left,y:t.clientY-b.top}));}
+wrap.addEventListener('touchstart',e=>{
+  measure();
+  setSide(false);   // 點地圖內容即收起手機側欄
+  popupKind=null;popup.style.display='none';
+  if(e.target.closest('.pin')||e.target.closest('.ctrls'))return;
+  geoFollow=false;   // 手動拖曳／ pinch 時暫停導航跟隨
+  const p=touchPts(e);
+  if(p.length===1)touch={mode:'pan',x:p[0].x,y:p[0].y,cx:view.cx,cy:view.cy};
+  else if(p.length===2)touch={mode:'pinch',
+    dist:Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y),z:view.z,
+    mx:(p[0].x+p[1].x)/2,my:(p[0].y+p[1].y)/2};
+},{passive:false});
+// 監聽掛在 window，且 preventDefault 阻止瀏覽器自行捲動／搶走手勢
+window.addEventListener('touchmove',e=>{
+  if(!touch.mode)return;
+  e.preventDefault();
+  const p=touchPts(e);
+  if(touch.mode==='pan'&&p.length===1){const r=res(view.z);
+    view.cx=touch.cx-(p[0].x-touch.x)*r;view.cy=touch.cy+(p[0].y-touch.y)*r;
+    scheduleView();}
+  else if(touch.mode==='pinch'&&p.length===2){
+    const d=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);
+    zoomAt(touch.mx,touch.my,clampZ(touch.z+Math.log2(d/touch.dist)));
+  }
+},{passive:false});
+window.addEventListener('touchend',e=>{if(e.touches.length===0){touch={mode:null};settle();}
+  else if(e.touches.length===1&&touch.mode==='pinch'){const p=touchPts(e);
+    touch={mode:'pan',x:p[0].x,y:p[0].y,cx:view.cx,cy:view.cy};}},{passive:true});
+window.addEventListener('touchcancel',()=>{touch={mode:null};},{passive:true});
+wrap.style.touchAction='none';
+wrap.addEventListener('click',e=>{setSide(false);if(!e.target.closest('.pin')){popupKind=null;popup.style.display='none';activeId=null;relayout();}});
+let rt;window.addEventListener('resize',()=>{measure();clearTimeout(rt);rt=setTimeout(()=>{measure();relayout();},120);});
+measure();renderList();
+// 初始視野：澳門半島與氹仔整體置中，比例尺固定 1.4 km
+view.cx=20685;view.cy=16906;view.z=zForMeters(1400);relayout();
+</script>
+</body>
+</html>
