@@ -1033,6 +1033,15 @@ document.addEventListener('touchmove',e=>{if(e.touches.length>1)e.preventDefault
 window.addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey)e.preventDefault();},{passive:false});
 window.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&['+','-','=','_','0'].includes(e.key))e.preventDefault();});
 document.addEventListener('dblclick',e=>e.preventDefault(),{passive:false});
+// 禁止右鍵選單（整頁，包含輸入框）
+document.addEventListener('contextmenu',e=>e.preventDefault(),{passive:false,capture:true});
+// 禁止 F12 與常見開發者工具／檢視原始碼快捷鍵
+window.addEventListener('keydown',e=>{
+  const k=(e.key||'').toLowerCase(),code=(e.code||'').toLowerCase();
+  if(code==='f12'||k==='f12'){e.preventDefault();return;}
+  if((e.ctrlKey||e.metaKey)&&e.shiftKey&&['i','j','c','k'].includes(k)){e.preventDefault();return;}
+  if((e.ctrlKey||e.metaKey)&&(k==='u')){e.preventDefault();return;}
+},{passive:false,capture:true});
 wrap.addEventListener('click',e=>{setSide(false);if(!e.target.closest('.pin')){popupKind=null;popup.style.display='none';activeId=null;relayout();}});
 let rt;window.addEventListener('resize',()=>{measure();clearTimeout(rt);rt=setTimeout(()=>{measure();relayout();},120);});
 measure();renderList();
