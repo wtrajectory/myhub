@@ -718,10 +718,12 @@
       return new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
     }
   }
-  function nowHM() {
+  function nowHMS() {
     try {
-      return new Intl.DateTimeFormat('zh-Hant', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
-    } catch (e) { return '--:--'; }
+      return new Intl.DateTimeFormat('zh-Hant', {
+        timeZone: TZ, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+      }).format(new Date());
+    } catch (e) { return '--:--:--'; }
   }
   function sinceStamp() {
     var target = new Date(Date.now() - WINDOW_DAYS * 86400 * 1000);
@@ -861,6 +863,9 @@
       this._searchToken = 0;     // 防止過期搜尋回應覆蓋新結果
       this._updatedAt = null;
       this._error = '';
+      this._timer = null;        // 對齊時鐘的更新計時器
+      this._onVisible = null;
+      this._fetchedAt = 0;       // 上次完成抓取的時間（前景補抓用）
     }
 
     static get observedAttributes() { return ['limit', 'theme']; }
@@ -874,8 +879,43 @@
 
     connectedCallback() {
       if (!this.shadowRoot.querySelector('.card')) this._shell();
-      /* 更新時機：每次開啟網頁載入一次過去 30 天新聞，不做背景輪詢 */
+      /* 更新時機：開啟頁面先載入一次；之後每小時 00／15／30／45 分各更新一次 */
       this._load();
+      this._startClock();
+    }
+
+    disconnectedCallback() {
+      this._stopClock();
+    }
+
+    /** 對齊時鐘的更新：下一個 15 分鐘整點（00／15／30／45 分）觸發，之後重新排下一次。
+        以 UTC 毫秒對齊，澳門為整點時區，故與本地 :00/:15/:30/:45 完全一致。 */
+    _startClock() {
+      var self = this;
+      this._stopClock();
+      var SLOT = 15 * 60 * 1000;
+      var now = Date.now();
+      /* 加 0.5 秒緩衝：避免計時器提早幾毫秒觸發而落在上一個時段 */
+      var next = Math.ceil((now + 500) / SLOT) * SLOT;
+      this._timer = setTimeout(function () {
+        self._timer = null;
+        if (!document.hidden) self.refresh();   // 背景分頁略過，回到前景時補抓
+        self._startClock();
+      }, Math.max(0, next - now));
+      /* 分頁在背景期間錯過時段時，回到前景且已逾一個時段就立即補抓一次 */
+      this._onVisible = function () {
+        if (document.hidden) return;
+        if (self._fetchedAt && Date.now() - self._fetchedAt >= SLOT) self.refresh();
+      };
+      document.addEventListener('visibilitychange', this._onVisible);
+    }
+
+    _stopClock() {
+      if (this._timer) { clearTimeout(this._timer); this._timer = null; }
+      if (this._onVisible) {
+        document.removeEventListener('visibilitychange', this._onVisible);
+        this._onVisible = null;
+      }
     }
 
     attributeChangedCallback(name, oldV, newV) {
@@ -892,7 +932,6 @@
         '<div class="hd">' +
           '<div class="hd-main">' +
             '<h2><i class="dot" aria-hidden="true"></i><a class="title-link" href="https://www.gov.mo/zh-hant/news/" target="_blank" rel="noopener noreferrer" title="開啟政府新聞網站"><span>政府新聞</span></a></h2>' +
-            '<p>澳門特別行政區政府入口網站新聞頻道 · 類別顯示過去 30 天，搜尋涵蓋所有類別與全部年份 · 開啟頁面時更新</p>' +
           '</div>' +
           '<div class="hd-side">' +
             '<span class="stamp" data-updated>連線中…</span>' +
@@ -954,12 +993,19 @@
         if (self._page <= 0) return;
         self._page--;
         if (self._searching) self._doSearch(); else self._paintList();
+        self._scrollToTop();
       });
       card.querySelector('[data-next]').addEventListener('click', function () {
         if ((self._page + 1) * self._limit >= self._totalCount()) return;
         self._page++;
         if (self._searching) self._doSearch(); else self._paintList();
+        self._scrollToTop();
       });
+    }
+
+    /** 分頁換頁後立即回到頁面最上方，避免平滑捲動與列表重繪互相干擾 */
+    _scrollToTop() {
+      window.scrollTo(0, 0);
     }
 
     /** 過去 30 天新聞：先取第 1 頁讀取總頁數，再一次併發抓其餘頁 */
@@ -973,7 +1019,7 @@
       var self = this;
       if (this._loading) return;
       this._loading = true;
-      this._setStatus('連線中…');
+      this._paintStatus();   // 保留上次成功更新時間，只在後面附「更新中…」
 
       var base = API + '?per_page=100&orderby=date&order=desc&_fields=' + FIELDS + '&after=' + encodeURIComponent(sinceStamp());
 
@@ -1006,12 +1052,14 @@
           self._items = rows.map(toItem)
             .filter(function (x) { return x.id && x.date && !seen[x.id] && (seen[x.id] = 1); })
             .sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
-          self._updatedAt = nowHM();
+          self._updatedAt = nowHMS();   // 最後一次成功更新的時間（澳門時間，含秒）
+          self._loading = false;
           self._paint();
         })
         .catch(function (err) {
           self._error = err && err.message ? err.message : '連線失敗';
-          self._setStatus('連線失敗');
+          self._loading = false;
+          self._paintStatus();          // 失敗時仍顯示上一次成功更新的時間
           var note = self.shadowRoot.querySelector('[data-note]');
           if (note) {
             note.hidden = false;
@@ -1019,7 +1067,7 @@
           }
           self._paintBadge();
         })
-        .then(function () { self._loading = false; });
+        .then(function () { self._loading = false; self._fetchedAt = Date.now(); self._paintStatus(); });
     }
 
     /** 全庫搜尋：用 API 的 search 參數查所有類別、全部年份，分頁由伺服器提供 */
@@ -1028,7 +1076,7 @@
       var q = this._query;
       var token = ++this._searchToken;
       this._searchLoading = true;
-      this._setStatus('搜尋中…');
+      this._paintStatus();   // 搜尋不改動更新時間
       var res = self.shadowRoot.querySelector('[data-result]');
       if (res) res.innerHTML = '正在搜尋全部類別、全部年份…';
 
@@ -1075,6 +1123,16 @@
       if (el) el.textContent = txt;
     }
 
+    /** 狀態列永遠顯示「最後一次成功更新」的時間；重新抓取期間只在後面加註更新中 */
+    _statusText() {
+      var s = this._updatedAt ? '更新於 ' + this._updatedAt : '連線中…';
+      return this._loading ? s + ' · 更新中…' : s;
+    }
+
+    _paintStatus() {
+      this._setStatus(this._statusText());
+    }
+
     _sources() {
       var map = {};
       this._items.forEach(function (x) {
@@ -1096,7 +1154,7 @@
       this._paintBadge();
       this._paintChips();
       this._paintList();
-      if (!this._searching) this._setStatus(this._updatedAt ? '更新於 ' + this._updatedAt : '連線中…');
+      this._paintStatus();
       var note = this.shadowRoot.querySelector('[data-note]');
       if (note && !this._error) note.hidden = true;
     }
@@ -7499,10 +7557,11 @@
   var widgets = document.querySelectorAll('macau-arrivals-widget, macau-departures-widget, macau-weather-widget, macau-warnings-widget, macau-street-history-widget, macau-tour-widget, macau-registry-widget, macau-busstops-widget, macau-gov-news');
   /* 主題不記憶：每次載入一律淺色，深色僅能由按鈕手動切換。 */
 
-  /* ---------- 自動重整：僅天氣預報與飛機起降每 5 分鐘一次 ----------
+  /* ---------- 自動重整：天氣預報與飛機起降每 5 分鐘一次 ----------
      其餘分類（街道歷史、旅遊快訊、牌照場所、巴士站）在 HTML 上標記 no-auto。
      巴士站更進一步：只有切到該分類才連線取得官方資料，且重整時只比對官方
      目錄版本，版本不變就讀快取；頁首重整按鈕仍可手動更新。
+     政府新聞不走這個 5 分鐘迴圈，改由元件自身對齊每小時 00／15／30／45 分更新。
      此處統一設定 refresh，讓需要定期更新的元件計時起點對齊。 */
   var AUTO_REFRESH_SEC = 300;
   var AUTO_WIDGETS = ['macau-arrivals-widget', 'macau-departures-widget',
@@ -7592,12 +7651,14 @@
 
   /* ---------- 全站靜默自動更新：網頁開啟期間每 5 分鐘在原地重整所有資料 ----------
      不顯示任何設定或提示、不轉動按鈕、不寫入「上次更新」；保留分頁、類別、搜尋與捲動位置。
-     天氣／航班等元件已有自身 5 分鐘計時器，故此處略過以免重複抓取；背景分頁亦略過。 */
+     天氣／航班等元件已有自身 5 分鐘計時器，故此處略過以免重複抓取；背景分頁亦略過。
+     政府新聞由元件自身對齊 00／15／30／45 分更新，不在此迴圈重複抓取。 */
   var AUTO_REFRESH_MS = 5 * 60 * 1000;
   setInterval(function () {
     if (document.hidden) return;
     Array.prototype.forEach.call(widgets, function (w) {
       if (AUTO_WIDGETS.indexOf(w.localName) >= 0) return;
+      if (w.localName === 'macau-gov-news') return;
       if (typeof w.refresh === 'function') w.refresh();
     });
   }, AUTO_REFRESH_MS);
