@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Cleanhands MAP</title>
 <style>
-  :root{--line:#e3e9f0;--ink:#1f2d3d;--sub:#6b7c8f;--school:#185fa5;--nursery:#b26a0d;--special:#993556;--accent:#0a7d55}
+  :root{--line:#e3e9f0;--ink:#1f2d3d;--sub:#6b7c8f;--school:#185fa5;--nursery:#b26a0d;--special:#185fa5;--gray:#a9b3bd;--accent:#0a7d55}
   *{box-sizing:border-box}
   html,body{margin:0;height:100%;font-family:-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;color:var(--ink);overflow:hidden;-webkit-text-size-adjust:100%;overscroll-behavior:none}
   html{touch-action:manipulation}
@@ -65,7 +65,7 @@
   .stats{display:flex;gap:6px;margin-top:9px;flex-wrap:wrap;align-items:center}
   .pill{font-size:11px;padding:3px 9px;border-radius:10px;background:#eef4fb;color:#185fa5}
   .pill.n{background:#fbf3e7;color:#b26a0d}
-  .pill.x{background:#fbeaf0;color:#993556}
+  .pill.x{background:#eef4fb;color:#185fa5}
   .pill.total{background:#e8f5ee;color:#0a7d55}
   .pill.count{background:#eef4fb;color:#185fa5;font-weight:700}
   .btn-news{font-size:11px;padding:3px 10px;border:1px solid #185fa5;border-radius:10px;background:#fff;color:#185fa5;font-weight:700;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:3px}
@@ -132,7 +132,7 @@
   .filters select:focus,.filters input:focus{background-color:rgba(255,255,255,.96);box-shadow:inset 0 0 0 1.5px rgba(24,95,165,.5),0 0 0 3px rgba(24,95,165,.1)}
   .legend{display:flex;gap:12px;font-size:11px;color:var(--sub);padding:0 14px 9px;border-bottom:1px solid rgba(12,28,48,.07);flex-wrap:wrap}
   .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:middle}
-  .dot.s{background:var(--school)}.dot.n{background:var(--nursery)}.dot.x{background:var(--special)}
+  .dot.s{background:var(--school)}.dot.n{background:var(--nursery)}.dot.x{background:var(--special)}.dot.g{background:var(--gray)}
   #list{flex:1;min-height:0;overflow-y:auto;padding:8px 8px 12px;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
   #side button,#geo-btn{touch-action:manipulation}
   .row{padding:8px 9px;border-bottom:1px solid rgba(12,28,48,.06);cursor:pointer;border-radius:10px}
@@ -144,7 +144,7 @@
   .rname .site svg{display:block}
   .rmeta{font-size:10.5px;color:var(--sub);margin-top:3px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
   .badge{font-size:9px;padding:1px 6px;border-radius:8px;flex-shrink:0}
-  .badge.s{background:#ddeefb;color:var(--school)}.badge.n{background:#faeeda;color:#b26a0d}.badge.x{background:#fbeaf0;color:var(--special)}.badge.note{background:#fff0e0;color:#a85c00}.badge.warn{background:#fde8e8;color:#c62828}.rname .warn-name{color:#c62828}
+  .badge.s{background:#ddeefb;color:var(--school)}.badge.n{background:#faeeda;color:#b26a0d}.badge.x{background:#ddeefb;color:var(--special)}.badge.note{background:#fff0e0;color:#a85c00}.badge.warn{background:#fde8e8;color:#c62828}.rname .warn-name{color:#c62828}
   /* 操作區最下方常駐資訊（底圖來源＋免責） */
   .map-foot{padding:8px 14px 11px;border-top:1px solid rgba(12,28,48,.07);display:flex;flex-direction:column;gap:1px;font-size:10px;line-height:1.55;color:#4a5a6b;text-align:left}
   .map-foot a{color:var(--accent);text-decoration:none}
@@ -269,7 +269,7 @@ gtag('config', 'G-EZTW98Q8GK');
       <select id="district" aria-label="區份篩選"></select>
       <select id="eff" aria-label="狀態／生效日期篩選"></select>
     </div>
-    <div class="legend"><span><i class="dot s"></i>學校</span><span><i class="dot n"></i>托兒所</span><span><i class="dot x"></i>特殊教育</span></div>
+    <div class="legend"><span><i class="dot s"></i>學校</span><span><i class="dot n"></i>托兒所</span><span><i class="dot g"></i>原範圍已禁煙</span></div>
     <div id="list"></div>
     <div class="map-foot">
       <div>底圖：<a href="https://webmap.gis.gov.mo" target="_blank" rel="noopener">澳門網上地圖</a>（地圖繪製暨地籍局／土地工務局）</div>
@@ -321,9 +321,11 @@ function wgs84ToMacau(lat,lng){
   const y=20000+(M(phi)-M(lat0)+N*tp*(A*A/2+(5-T+9*C+4*C*C)*Math.pow(A,4)/24+(61-58*T+T*T+600*C-330*ep2)*Math.pow(A,6)/720));
   return [1.006017*x+0.000897*y-452.081472, -0.001892*x+0.999812*y+176.085299];
 }
-const styleOf=t=>t==='nursery'?'n':t==='special'?'x':'s';
+const styleOf=t=>t==='nursery'?'n':'s';  // 特殊教育併入學校樣式
 const labelOf=t=>t==='nursery'?'托兒所':t==='special'?'特殊教育':'學校';
-const colorOf=t=>t==='nursery'?'#b26a0d':t==='special'?'#993556':'#185fa5';
+const colorOf=t=>t==='nursery'?'#b26a0d':'#185fa5';  // 特殊教育併入學校藍色
+const GRAY_PIN='#a9b3bd';
+const pinColor=r=>r[5]==='原範圍已禁煙'?GRAY_PIN:colorOf(r[4]);
 let view={cx:21500,cy:18500,z:11};   // z 為連續浮點， pinch/滾輪即時縮放
 let layout={cx:view.cx,cy:view.cy,z:view.z};  // 圖磚與圖釘 DOM 的排版基準（整數層級）
 const clampZ=z=>Math.max(4,Math.min(16,z));
@@ -353,7 +355,7 @@ const scaleEl=$('#scale');
 let tileKey='';
 function world(x,y,z){const r=res(z);return [(x-ENV.origin[0])/r,(ENV.origin[1]-y)/r];}
 function screenOf(x,y){const W=VW,H=VH,[wcx,wcy]=world(view.cx,view.cy,view.z);const x0=wcx-W/2,y0=wcy-H/2,[wx,wy]=world(x,y,view.z);return [wx-x0,wy-y0];}
-function pinSVG(t){const c=colorOf(t);return '<svg width="20" height="26" viewBox="0 0 20 26" xmlns="http://www.w3.org/2000/svg"><path d="M10 0C4.5 0 0 4.5 0 10c0 7 10 16 10 16s10-9 10-16C20 4.5 15.5 0 10 0z" fill="'+c+'" stroke="#fff" stroke-width="1.6"/><circle cx="10" cy="10" r="3.4" fill="#fff"/></svg>';}
+function pinSVG(r){const c=pinColor(r);return '<svg width="20" height="26" viewBox="0 0 20 26" xmlns="http://www.w3.org/2000/svg"><path d="M10 0C4.5 0 0 4.5 0 10c0 7 10 16 10 16s10-9 10-16C20 4.5 15.5 0 10 0z" fill="'+c+'" stroke="#fff" stroke-width="1.6"/><circle cx="10" cy="10" r="3.4" fill="#fff"/></svg>';}
 function renderTiles(){
  clampCenter();   // 每次重繪前把中心夾限在澳門範圍內
  const W=VW,H=VH,z=layout.z,r=res(z);
@@ -403,7 +405,7 @@ function renderPins(){
  if(key!==pinKey){
    let html='';
    for(const r of list){
-     html+='<div class="pin '+(r[0]===activeId?'active':'')+'" data-id="'+r[0]+'" title="'+r[1]+'">'+pinSVG(r[4])+'</div>';
+     html+='<div class="pin '+(r[0]===activeId?'active':'')+'" data-id="'+r[0]+'" title="'+r[1]+'">'+pinSVG(r)+'</div>';
    }
    pins.innerHTML=html;
    pinEls=new Map([...pins.querySelectorAll('.pin')].map(el=>[Number(el.dataset.id),el]));
